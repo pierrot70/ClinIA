@@ -6,6 +6,7 @@ import { Patient } from "../models/Patient.js";
 import { Specialist } from "../models/Specialist.js";
 import { Appointment } from "../models/Appointment.js";
 import { Clinique } from "../models/Clinique.js";
+import { pendingBookingLookup, closeBookedWaitlistEntries } from "./walkInWaitlistBooking.js";
 import { WalkInWaitlistEntry } from "../models/WalkInWaitlistEntry.js";
 import { orderedWalkInClinics, WALK_IN_RADIUS_KM, WALK_IN_TOLERANCE_KM, WALK_IN_MAX_DISTANCE_KM, WALK_IN_EXTENDED_MAX_DISTANCE_KM, WALK_IN_SPECIALTY_PRIORITY } from "./receptionWalkInRouting.js";
 import { IPS_SPECIALTY, URGENTOLOGIST_SPECIALTY, URGENTOLOGIST_DAILY_LIMIT, isUrgentologist } from "../domain/specialties.js";
@@ -150,15 +151,7 @@ export async function listReceptionWaitlistCallbacks({ clinicId, authUser, ip, n
         { $match: { clinic: new mongoose.Types.ObjectId(clinicId), consentedAt: { $type: "date" },
             channel: { $in: ["phone", "sms", "email"] } } },
         { $sort: { consentedAt: 1, _id: 1 } },
-        // Keep the original enrollment and its rank; a cancellation makes it visible again.
-        { $lookup: {
-            from: Appointment.collection.name, localField: "patient", foreignField: "patient", as: "scheduled",
-            pipeline: [
-                { $match: { status: "scheduled", date: { $gte: currentSchedulingDay(now) } } },
-                { $limit: 1 },
-                { $project: { _id: 1 } },
-            ],
-        } },
+        pendingBookingLookup(Appointment.collection.name),
         { $match: { "scheduled.0": { $exists: false } } },
         { $lookup: {
             from: Patient.collection.name, localField: "patient", foreignField: "_id", as: "record",
@@ -567,8 +560,10 @@ export async function recordReceptionHistoricalAttendance({ clinicId, patientId,
             const today = currentSchedulingDay();
             const appointment = await Appointment.findOneAndUpdate({ _id: appointmentId, ...historicalAttendanceScope(patientId, clinicId, today) },
                 { $set: { attendanceResolution: { outcome, recordedAt: new Date(), recordedByUserId: authUser.userId, source: "patient_statement" } } },
-                { session, new: true, runValidators: true, projection: { _id: 1, date: 1, time: 1, attendanceResolution: 1 } }).lean();
+                { session, new: true, runValidators: true, projection: { _id: 1, patient: 1, createdAt: 1, waitlistEntryIds: 1, date: 1, time: 1, attendanceResolution: 1 } }).lean();
             if (!appointment) throw { code: "RECEPTION_HISTORY_CONFLICT", message: "Ce rendez-vous n’est plus à régulariser. Actualisez la liste." };
+            await closeBookedWaitlistEntries(appointment, authUser,
+                { ...audit, receptionClinicId: clinicId, requestPath: "/api/reception/historical-appointments/:id/attendance" }, session);
             await recordPatientAuditEvent({ action: "RECEPTION_ATTENDANCE_UPDATE", outcome: "SUCCESS",
                 actorUserId: authUser.userId, actorUsername: authUser.username, actorRole: "RECEPTION",
                 ip: audit.ip ?? null, patientId, changedFields: ["attendanceResolution"],

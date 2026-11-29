@@ -237,7 +237,8 @@ it("40 walk-ins succeed, the 41st gets alternatives, and the last place is prote
 });
 
 it("reveals only the consented callback coordinate when a local WalkIn slot becomes free", async () => {
-    const other = await Clinique.create({ nom: "clinique_B_12345678", num_civique: "2", rue: "Test", code_postal: "H0H0H0" });
+    await Clinique.updateOne({ _id: clinic }, { $set: { lat: 45.5, long: -73.6 } });
+    const other = await Clinique.create({ lat: 45.51, long: -73.6, nom: "clinique_B_12345678", num_civique: "2", rue: "Test", code_postal: "H0H0H0" });
     const slot = new Date(`${day}T09:00:00-05:00`);
     await Specialist.updateMany({}, { $set: { practiceLocations: [{ clinique: other._id, walkInDisponibilites: [slot] }] } });
     await Specialist.updateOne({ _id: family }, { $set: { practiceLocations: [{ clinique: clinic, disponibilites: [slot] }] } });
@@ -312,10 +313,57 @@ it("reveals only the consented callback coordinate when a local WalkIn slot beco
     expect(confirmed.status).toBe(201);
     expect(await Promise.all([readQueue(path), readQueue(otherPath)]))
         .toEqual(originalQueues.map(queue => queue.filter(row => !entryIds.includes(row.entryId))));
-    await updateAppointmentStatus(String(confirmed.data.appointment._id), "cancelled",
-        { userId: String(doctor.accountUserId), role: "MEDECIN" }, { cancellationReason: "patient" });
+    const clinician = { userId: String(doctor.accountUserId), role: "MEDECIN" };
+    const firstAppointment = confirmed.data.appointment._id;
+    expect(confirmed.data.appointment).not.toHaveProperty("waitlistEntryIds");
+    await updateAppointmentStatus(String(firstAppointment), "cancelled", clinician, { cancellationReason: "clinic_emergency" });
     expect(await Promise.all([readQueue(path), readQueue(otherPath)])).toEqual(originalQueues);
     expect(await registrations()).toEqual(originalEntries);
+
+    // A patient cancellation ends this request in both clinics.
+    const freshLookup = async number => (await request(`/patient-lookup?clinic=${clinic}&ramq=${identity(number).num_assurance_maladie}`)).data;
+    const rebook = async number => {
+        const next = await freshLookup(number);
+        const confirmed = await request("/walk-in-bookings", { ...booking, patientId: next._id, bookingProof: next.bookingProof });
+        expect(confirmed.status).toBe(201);
+        return confirmed.data.appointment._id;
+    };
+    await updateAppointmentStatus(await rebook(100), "cancelled", clinician, { cancellationReason: "patient" });
+    expect(await registrations()).toEqual([]);
+    expect(await WriteOperationAuditLog.countDocuments({ collectionName: "walkinwaitlistentries", operation: "DELETE",
+        resourceId: { $in: entryIds } })).toBe(2);
+
+    const next = await freshLookup(101);
+    await WalkInWaitlistEntry.create({ patient: next._id, clinic: other._id,
+        channel: "sms", enrolledBy: auth.userId, consentedAt: new Date() });
+    await updateAppointmentStatus(await rebook(101), "no_show", clinician);
+    expect(await WalkInWaitlistEntry.countDocuments({ patient: next._id })).toBe(0);
+
+    // Passing the scheduled date is not itself a no-show. Reception records the patient's statement.
+    const historical = await freshLookup(102);
+    const pastId = await rebook(102);
+    await Appointment.collection.updateOne({ _id: new mongoose.Types.ObjectId(pastId) }, { $unset: { waitlistEntryIds: "" } });
+    vi.setSystemTime(new Date(`${tomorrow}T07:00:00-05:00`));
+    expect(await WalkInWaitlistEntry.exists({ patient: historical._id })).toBeTruthy();
+    const historicalLookup = await freshLookup(102);
+    const resolved = await fetch(`${base}/historical-appointments/${pastId}/attendance`, { method: "PATCH",
+        headers: { "Content-Type": "application/json" }, body: JSON.stringify({ clinic, patientId: historical._id,
+            bookingProof: historicalLookup.bookingProof, outcome: "not_attended" }) });
+    expect(resolved.status).toBe(200);
+    expect((await resolved.json()).data.appointment.attendanceResolution.outcome).toBe("not_attended");
+    expect(await WalkInWaitlistEntry.countDocuments({ patient: historical._id })).toBe(0);
+
+    // Rejoining requires new consent. Keep the same dossier and sort on the new enrollment time.
+    await Specialist.updateMany({}, { $set: { "practiceLocations.$[].walkInDisponibilites": [] } });
+    const again = await freshLookup(100);
+    const enrolled = await request("/walk-in-waitlist", { clinic, patientId: selected._id, bookingProof: again.bookingProof,
+        insuranceNumber: ramq, channel: "phone", telephone: "5145550100", consent: true });
+    expect(enrolled.status, enrolled.error?.code).toBe(201);
+    const [newEntry] = await registrations();
+    expect(entryIds).not.toContain(String(newEntry._id));
+    const tomorrowSlot = new Date(`${tomorrow}T09:00:00-05:00`);
+    await Specialist.updateOne({ _id: family }, { $set: { "practiceLocations.0.walkInDisponibilites": [tomorrowSlot] } });
+    expect((await readQueue(path)).at(-1).entryId).toBe(String(newEntry._id));
     auth.role = "MEDECIN";
     expect((await request(path)).status).toBe(403);
 });

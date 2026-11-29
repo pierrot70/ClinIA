@@ -1,3 +1,4 @@
+import { waitlistIdsAtBooking, originalWaitlistIds, closeBookedWaitlistEntries } from "./walkInWaitlistBooking.js";
 import { Appointment } from "../models/Appointment.js";
 import { AppointmentBookingGuard } from "../models/AppointmentBookingGuard.js";
 import { AppointmentCoordinationRequest } from "../models/AppointmentCoordinationRequest.js";
@@ -316,6 +317,8 @@ export async function createAppointment(
     void ignoredSlotType;
     const appointment = new Appointment({
         ...appointmentDto,
+        waitlistEntryIds: receptionOriginClinicId
+            ? await waitlistIdsAtBooking(dto.patient, session) : [],
         patientInsuranceNumber: patient.num_assurance_maladie || undefined,
         patientInsuranceJurisdiction:
             patient.num_assurance_maladie
@@ -441,7 +444,7 @@ export async function cancelAppointment(id, authUser, { session = null } = {}) {
 const ALLOWED_STATUSES = ["scheduled", "cancelled", "completed", "no_show"];
 const CANCELLATION_REASONS = ["patient", "clinic_emergency"];
 
-export async function updateAppointmentStatus(id, newStatus, authUser, { session = null, cancellationReason } = {}) {
+export async function updateAppointmentStatus(id, newStatus, authUser, { session = null, cancellationReason, audit = {} } = {}) {
     if (!mongoose.Types.ObjectId.isValid(id)) {
         throw {
             code: "INVALID_ID",
@@ -464,10 +467,11 @@ export async function updateAppointmentStatus(id, newStatus, authUser, { session
         throw { code: "CANCELLATION_REASON_REQUIRED", message: "Un motif d'annulation est requis." };
     }
 
+    const closesWaitlist = newStatus === "no_show" || newStatus === "completed" ||
+        (newStatus === "cancelled" && cancellationReason === "patient");
     const appointment = await Appointment.findOne({
-        _id: id,
-        ...buildOwnerScope(authUser),
-    });
+        _id: id, ...buildOwnerScope(authUser),
+    }, "+waitlistEntryIds", { session });
 
     if (!appointment) {
         throw {
@@ -481,6 +485,12 @@ export async function updateAppointmentStatus(id, newStatus, authUser, { session
             code: "STATUS_IMMUTABLE",
             message: "Un rendez-vous clôturé ne peut pas être modifié.",
         };
+    }
+
+    if (closesWaitlist && !session && (appointment.waitlistEntryIds?.length ||
+        (appointment.waitlistEntryIds === undefined && appointment.createdAt))) {
+        return runAppointmentWriteTransaction(transaction => updateAppointmentStatus(id, newStatus, authUser,
+            { session: transaction, cancellationReason, audit }));
     }
 
     const releasesDailyCapacity =
@@ -500,6 +510,9 @@ export async function updateAppointmentStatus(id, newStatus, authUser, { session
         });
     }
 
+    if (closesWaitlist) {
+        await closeBookedWaitlistEntries(appointment, authUser, audit, session);
+    }
     return appointment;
 }
 
@@ -513,9 +526,8 @@ export async function rescheduleAppointment(id, schedule, authUser, { session = 
     }
 
     const appointment = await Appointment.findOne({
-        _id: id,
-        ...buildOwnerScope(authUser),
-    });
+        _id: id, ...buildOwnerScope(authUser),
+    }, "+waitlistEntryIds", { session });
     if (!appointment) {
         throw { code: "NOT_FOUND", message: "Rendez-vous introuvable." };
     }
@@ -574,6 +586,7 @@ export async function rescheduleAppointment(id, schedule, authUser, { session = 
     });
 
     replacement.ownerUserId = appointment.ownerUserId || authUser.userId;
+    replacement.waitlistEntryIds = await originalWaitlistIds(appointment, session);
     replacement.rescheduledFrom = appointment._id;
     await replacement.save(getClinicalWriteOptions(session));
     appointment.rescheduledTo = replacement._id;
@@ -833,7 +846,7 @@ export function updateAppointmentStatusWithWriteVerification(id, status, authUse
     return executeAppointmentWriteWithReceipt(
         (session) => updateAppointmentStatus(id, status, authUser, {
             session,
-            cancellationReason: audit.cancellationReason,
+            cancellationReason: audit.cancellationReason, audit,
         }),
         { ...audit, operation: "UPDATE" }
     );

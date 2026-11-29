@@ -50,6 +50,10 @@ vi.mock("../../models/AppointmentBookingGuard.js", () => ({
     },
 }));
 
+vi.mock("../../models/WalkInWaitlistEntry.js", () => ({
+    WalkInWaitlistEntry: { find: () => ({ session: () => ({ lean: async () => [] }) }) },
+}));
+
 vi.mock("../../models/Patient.js", () => ({
     Patient: { findOne: patientFindOne, find: patientFind },
 }));
@@ -301,7 +305,7 @@ describe("appointments service", () => {
         specialistFindById.mockReturnValue({ lean: vi.fn().mockResolvedValue({ disponibilites: [new Date("2099-01-01T12:00:00")] }) });
         find.mockReturnValue({ lean: vi.fn().mockResolvedValue([]) });
         const result = await rescheduleAppointment(appointment._id, { date: "2099-01-01", time: "12:00" }, authUser, { session: transactionSession });
-        expect(findOne).toHaveBeenCalledWith({ _id: appointment._id, ownerUserId: authUser.userId });
+        expect(findOne).toHaveBeenCalledWith({ _id: appointment._id, ownerUserId: authUser.userId }, "+waitlistEntryIds", { session: transactionSession });
         expect(result.appointment.ownerUserId).toBe(authUser.userId);
         expect(result.previousAppointment.status).toBe("rescheduled");
         expect(patientFindOne).toHaveBeenCalledTimes(1);

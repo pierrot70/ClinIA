@@ -115,6 +115,9 @@ const AppointmentSchema = new mongoose.Schema(
             index: true,
         },
 
+        // Snapshot used only to settle the original callback registrations.
+        waitlistEntryIds: { type: [mongoose.Schema.Types.ObjectId], default: undefined, select: false },
+
         /** Métadonnées */
         meta: {
             createdBy: {
@@ -125,6 +128,7 @@ const AppointmentSchema = new mongoose.Schema(
     },
     {
         timestamps: true,
+        toJSON: { transform(_document, result) { delete result.waitlistEntryIds; return result; } },
     }
 );
 
