@@ -46,7 +46,17 @@ d’assurance maladie fictif et les courriels distinguent leurs dossiers.
 
 ## Déploiement de la production
 
-Les déploiements ClinIA sur Coolify sont manuels. Au 21 novembre 2026, la
+Les déploiements ClinIA sur Coolify sont manuels. Le 29 novembre 2026, la
+décision est de garder `4cded3ec` épinglé en production. Les deux commits
+suivants sur `coolify` sont uniquement documentaires. Aucun déploiement
+manuel n’est nécessaire pour ces deux commits.
+
+- `ce7d622` consigne le test WalkIn en production sur `4cded3ec`, avec
+  l’audit `NOT_FOUND` et la distance affichée à 28,5 km.
+- `d08a828` consigne le test du CI ciblé WalkIn et le nettoyage MongoDB
+  dans le [guide CI](../../docs/ci-documentation.md).
+
+Au 21 novembre 2026, la
 production est épinglée sur `46f8a98b33e4820294f9d75b1ca8136751da21d5`
 (`46f8a98`).
 
