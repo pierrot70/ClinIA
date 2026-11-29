@@ -16,7 +16,6 @@ const patientFindOneAndUpdate = vi.fn();
 const appointmentFind = vi.fn();
 const appointmentExists = vi.fn();
 const waitlistExists = vi.fn();
-const removeWaitlistEntry = vi.fn();
 const appointmentUpdateOne = vi.fn();
 const appointmentFindOneAndUpdate = vi.fn();
 const appointmentCount = vi.fn();
@@ -45,7 +44,7 @@ vi.mock("../../models/Specialist.js", () => ({
 vi.mock("../../models/Patient.js", () => ({
     Patient: { findOne: patientFindOne, findOneAndUpdate: patientFindOneAndUpdate, exists: patientExists },
 }));
-vi.mock("../../models/WalkInWaitlistEntry.js", () => ({ WalkInWaitlistEntry: { exists: waitlistExists, findOneAndDelete: removeWaitlistEntry } }));
+vi.mock("../../models/WalkInWaitlistEntry.js", () => ({ WalkInWaitlistEntry: { exists: waitlistExists } }));
 vi.mock("../../models/Appointment.js", () => ({ Appointment: { find: appointmentFind, exists: appointmentExists, findOneAndUpdate: appointmentFindOneAndUpdate, updateOne: appointmentUpdateOne, countDocuments: appointmentCount } }));
 
 vi.mock("../../audit/patientAudit.js", () => ({ recordPatientAuditEvent }));
@@ -1024,8 +1023,6 @@ describe("ordered WalkIn clinic and IPS routing", () => {
         expect(consumeReceptionBookingProof).toHaveBeenCalledWith(expect.objectContaining({ clinicId, patientId, bookingProof: "origin-proof", session: transactionSession }));
         expect(appointmentFind).toHaveBeenCalledWith(expect.objectContaining({ clinique: clinicId }), expect.anything());
         expect(appointmentFind).toHaveBeenCalledWith(expect.objectContaining({ clinique: nearId }), expect.anything());
-        expect(removeWaitlistEntry).toHaveBeenCalledWith({ patient: patientId, clinic: nearId },
-            { session: transactionSession, projection: { _id: 1 } });
         expect(createPatient).not.toHaveBeenCalled();
         expect(createAppointment.mock.calls[0][2].patientFromTransaction.ownerUserId).toBeNull();
     });

@@ -150,6 +150,16 @@ export async function listReceptionWaitlistCallbacks({ clinicId, authUser, ip, n
         { $match: { clinic: new mongoose.Types.ObjectId(clinicId), consentedAt: { $type: "date" },
             channel: { $in: ["phone", "sms", "email"] } } },
         { $sort: { consentedAt: 1, _id: 1 } },
+        // Keep the original enrollment and its rank; a cancellation makes it visible again.
+        { $lookup: {
+            from: Appointment.collection.name, localField: "patient", foreignField: "patient", as: "scheduled",
+            pipeline: [
+                { $match: { status: "scheduled", date: { $gte: currentSchedulingDay(now) } } },
+                { $limit: 1 },
+                { $project: { _id: 1 } },
+            ],
+        } },
+        { $match: { "scheduled.0": { $exists: false } } },
         { $lookup: {
             from: Patient.collection.name, localField: "patient", foreignField: "_id", as: "record",
             let: { channel: "$channel" },
@@ -797,22 +807,6 @@ export async function createWalkInAppointmentForExistingPatient({
                     requestId: audit.requestId ?? null, instanceId: audit.instanceId ?? null,
                     receptionClinicId: originClinicId,
                     changedFields: ["status", "rescheduledTo"], requestPath: "/api/reception/walk-in-bookings",
-                    writeConcern: CLINICAL_WRITE_CONCERN, session, throwOnError: true,
-                });
-            }
-
-            const removedEntry = await WalkInWaitlistEntry.findOneAndDelete(
-                { patient: patientId, clinic: clinicId }, { session, projection: { _id: 1 } }
-            );
-            if (removedEntry) {
-                await recordWriteOperationAuditEvent({
-                    verificationId: audit.verificationId ?? null, clientMutationId: audit.clientMutationId ?? null,
-                    replicaSet: audit.replicaSet ?? null, collectionName: "walkinwaitlistentries",
-                    operation: "DELETE", outcome: "SUCCESS", actorUserId: authUser.userId,
-                    actorUsername: authUser.username, actorRole: "RECEPTION", ip: audit.ip ?? null,
-                    requestId: audit.requestId ?? null, instanceId: audit.instanceId ?? null,
-                    resourceId: String(removedEntry._id), patientId: String(patientId), receptionClinicId: originClinicId,
-                    requestPath: audit.requestPath ?? "/api/reception/walk-in-bookings",
                     writeConcern: CLINICAL_WRITE_CONCERN, session, throwOnError: true,
                 });
             }

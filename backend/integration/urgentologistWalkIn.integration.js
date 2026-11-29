@@ -286,17 +286,36 @@ it("reveals only the consented callback coordinate when a local WalkIn slot beco
     expect(JSON.stringify(audit)).not.toContain("555010");
     const ramq = identity(100).num_assurance_maladie;
     const { data: selected } = await request(`/patient-lookup?clinic=${clinic}&ramq=${ramq}`);
-    const secondEntry = await WalkInWaitlistEntry.create({ patient: selected._id, clinic: other._id,
+    await WalkInWaitlistEntry.create({ patient: selected._id, clinic: other._id,
         channel: "phone", enrolledBy: auth.userId, consentedAt: new Date() });
+    await AdminUser.updateOne({ _id: auth.userId }, { $addToSet: { assignedClinics: other._id } });
+    const otherPath = `/waitlist/callbacks?clinicId=${other._id}`;
+    const available = new Date(`${day}T09:30:00-05:00`);
+    await Specialist.updateOne({ _id: family }, { $addToSet: { "practiceLocations.0.walkInDisponibilites": available } });
+    const readQueue = async url => {
+        const result = await request(url);
+        expect(result.status).toBe(200);
+        expect(result.data.availableSlot).not.toBeNull();
+        return result.data.patients;
+    };
+    const originalQueues = await Promise.all([readQueue(path), readQueue(otherPath)]);
+    const registrations = () => WalkInWaitlistEntry.find({ patient: selected._id }).sort({ _id: 1 }).lean();
+    const originalEntries = await registrations();
+    expect(originalEntries).toHaveLength(2);
+    const entryIds = originalEntries.map(entry => String(entry._id));
+    for (const queue of originalQueues) expect(queue.some(row => entryIds.includes(row.entryId))).toBe(true);
     const booking = { clinic, specialist: family, patientId: selected._id,
         bookingProof: selected.bookingProof, date: day, time: "09:00", slotType: "walk_in" };
     expect((await request("/walk-in-bookings", { ...booking, time: "09:15" })).status).not.toBe(201);
-    expect(await WalkInWaitlistEntry.countDocuments({ patient: selected._id })).toBe(2);
-    expect((await request("/walk-in-bookings", booking)).status).toBe(201);
-    expect(await WalkInWaitlistEntry.exists({ patient: selected._id, clinic })).toBeNull();
-    expect(await WalkInWaitlistEntry.exists({ _id: secondEntry._id })).toBeTruthy();
-    expect(await WriteOperationAuditLog.exists({ collectionName: "walkinwaitlistentries", operation: "DELETE",
-        resourceId: selected.activeWaitlistEntryId, patientId: selected._id, receptionClinicId: clinic, outcome: "SUCCESS" })).toBeTruthy();
+    expect(await Promise.all([readQueue(path), readQueue(otherPath)])).toEqual(originalQueues);
+    const confirmed = await request("/walk-in-bookings", booking);
+    expect(confirmed.status).toBe(201);
+    expect(await Promise.all([readQueue(path), readQueue(otherPath)]))
+        .toEqual(originalQueues.map(queue => queue.filter(row => !entryIds.includes(row.entryId))));
+    await updateAppointmentStatus(String(confirmed.data.appointment._id), "cancelled",
+        { userId: String(doctor.accountUserId), role: "MEDECIN" }, { cancellationReason: "patient" });
+    expect(await Promise.all([readQueue(path), readQueue(otherPath)])).toEqual(originalQueues);
+    expect(await registrations()).toEqual(originalEntries);
     auth.role = "MEDECIN";
     expect((await request(path)).status).toBe(403);
 });
