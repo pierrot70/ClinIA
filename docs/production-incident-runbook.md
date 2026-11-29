@@ -1237,6 +1237,18 @@ BACKUP_LABEL=clinia-prod \
 '
 ```
 
+### Production backup verification on 2026-11-29
+
+Cron started the scheduled MongoDB backup at 00:15:01 Montréal time (EST).
+The job completed successfully at 00:15:19 after uploading the encrypted archive to S3.
+The local file and the object read back from S3 had the same size and SHA-256 digest.
+
+| Archive | Bytes per copy | SHA-256 of both copies |
+| --- | ---: | --- |
+| `clinia-prod-20261129-051502.archive.gz.age` | 434751 | `624b450c19bd5831461b354a8232cd92282a50bdcaab3593252e6623bc35c336` |
+
+Job log on `clinia-coolify` — `/var/log/clinia/mongo-backup-20261129-051501.log`.
+
 ### Encrypted backup restoration policy
 
 The private `age` identity stays on the offline backup-key workstation. During
