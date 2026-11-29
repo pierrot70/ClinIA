@@ -284,6 +284,19 @@ it("reveals only the consented callback coordinate when a local WalkIn slot beco
     const audit = await PatientAuditLog.findOne({ action: "RECEPTION_CALLBACK_LIST_READ" }).lean();
     expect(audit).toMatchObject({ outcome: "SUCCESS", actorRole: "RECEPTION", context: { receptionClinicId: clinic } });
     expect(JSON.stringify(audit)).not.toContain("555010");
+    const ramq = identity(100).num_assurance_maladie;
+    const { data: selected } = await request(`/patient-lookup?clinic=${clinic}&ramq=${ramq}`);
+    const secondEntry = await WalkInWaitlistEntry.create({ patient: selected._id, clinic: other._id,
+        channel: "phone", enrolledBy: auth.userId, consentedAt: new Date() });
+    const booking = { clinic, specialist: family, patientId: selected._id,
+        bookingProof: selected.bookingProof, date: day, time: "09:00", slotType: "walk_in" };
+    expect((await request("/walk-in-bookings", { ...booking, time: "09:15" })).status).not.toBe(201);
+    expect(await WalkInWaitlistEntry.countDocuments({ patient: selected._id })).toBe(2);
+    expect((await request("/walk-in-bookings", booking)).status).toBe(201);
+    expect(await WalkInWaitlistEntry.exists({ patient: selected._id, clinic })).toBeNull();
+    expect(await WalkInWaitlistEntry.exists({ _id: secondEntry._id })).toBeTruthy();
+    expect(await WriteOperationAuditLog.exists({ collectionName: "walkinwaitlistentries", operation: "DELETE",
+        resourceId: selected.activeWaitlistEntryId, patientId: selected._id, receptionClinicId: clinic, outcome: "SUCCESS" })).toBeTruthy();
     auth.role = "MEDECIN";
     expect((await request(path)).status).toBe(403);
 });

@@ -801,6 +801,22 @@ export async function createWalkInAppointmentForExistingPatient({
                 });
             }
 
+            const removedEntry = await WalkInWaitlistEntry.findOneAndDelete(
+                { patient: patientId, clinic: clinicId }, { session, projection: { _id: 1 } }
+            );
+            if (removedEntry) {
+                await recordWriteOperationAuditEvent({
+                    verificationId: audit.verificationId ?? null, clientMutationId: audit.clientMutationId ?? null,
+                    replicaSet: audit.replicaSet ?? null, collectionName: "walkinwaitlistentries",
+                    operation: "DELETE", outcome: "SUCCESS", actorUserId: authUser.userId,
+                    actorUsername: authUser.username, actorRole: "RECEPTION", ip: audit.ip ?? null,
+                    requestId: audit.requestId ?? null, instanceId: audit.instanceId ?? null,
+                    resourceId: String(removedEntry._id), patientId: String(patientId), receptionClinicId: originClinicId,
+                    requestPath: audit.requestPath ?? "/api/reception/walk-in-bookings",
+                    writeConcern: CLINICAL_WRITE_CONCERN, session, throwOnError: true,
+                });
+            }
+
             await recordWriteOperationAuditEvent({
                 verificationId: audit.verificationId ?? null,
                 clientMutationId: audit.clientMutationId ?? null,
