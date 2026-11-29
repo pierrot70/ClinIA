@@ -8,6 +8,7 @@ import {
     listWalkInFamilyMedicineOptions,
     enrollWalkInWaitlist,
     withdrawWalkInWaitlist,
+    listReceptionWaitlistCallbacks,
     listReceptionHistoricalAppointments,
     recordReceptionHistoricalAttendance,
 } from "../services/reception.js";
@@ -114,6 +115,18 @@ function sendWaitlistError(res, error) {
     }
     return res.status(500).json({ error: { code: "PERSISTENCE_FAILED", message: "La liste d’attente est indisponible.", retryable: true } });
 }
+
+router.get("/waitlist/callbacks", async (req, res) => {
+    res.set("Cache-Control", "no-store");
+    try {
+        const data = await listReceptionWaitlistCallbacks({
+            clinicId: req.query.clinicId, authUser: req.auth, ip: getTrustedRequestIp(req),
+        });
+        return res.status(200).json({ data, meta: { source: "real", model: "computed" } });
+    } catch (error) {
+        return sendWaitlistError(res, error);
+    }
+});
 
 router.post("/walk-in-waitlist", async (req, res) => {
     res.set("Cache-Control", "no-store");

@@ -1,3 +1,4 @@
+import { walkInWaitlistLabels } from "../i18n/walkInWaitlistLabels";
 import { clinicalCareAccessLabels } from "../i18n/clinicalCareAccessLabels";
 import React, { useEffect, useMemo, useState } from "react";
 import { Link, useLocation } from "react-router-dom";
@@ -1462,6 +1463,12 @@ const Header: React.FC<HeaderProps> = ({ receptionClinic }) => {
                                 <HeaderLabel text={primaryWorkflowLabel} />
                             </Link>
 
+                            {user?.role === "RECEPTION" && (
+                                <Link to="/walk-in-callbacks" className={linkClass("/walk-in-callbacks")}>
+                                    {walkInWaitlistLabels(locale).callbacks}
+                                </Link>
+                            )}
+
                             <Link to="/comments" className={linkClass("/comments")}>
                                 <HeaderLabel text={headerLabels.nav.comments} />
                             </Link>
@@ -1884,6 +1891,11 @@ const Header: React.FC<HeaderProps> = ({ receptionClinic }) => {
                             <Link to="/" onClick={() => setIsMobileMenuOpen(false)} className="block rounded px-2 py-2 text-sm text-gray-700 hover:bg-gray-50"><HeaderLabel text={headerLabels.nav.home} /></Link>
                             <Link to={primaryWorkflowPath} onClick={() => setIsMobileMenuOpen(false)} className="block rounded px-2 py-2 text-sm text-gray-700 hover:bg-gray-50"><HeaderLabel text={primaryWorkflowLabel} /></Link>
                             <Link to="/comments" onClick={() => setIsMobileMenuOpen(false)} className="block rounded px-2 py-2 text-sm text-gray-700 hover:bg-gray-50"><HeaderLabel text={headerLabels.nav.comments} /></Link>
+                            {user?.role === "RECEPTION" && (
+                                <Link to="/walk-in-callbacks" onClick={() => setIsMobileMenuOpen(false)} className="block rounded px-2 py-2 text-sm text-gray-700 hover:bg-gray-50">
+                                    {walkInWaitlistLabels(locale).callbacks}
+                                </Link>
+                            )}
                             <Link to="/my-write-receipts" onClick={() => setIsMobileMenuOpen(false)} className="block rounded px-2 py-2 text-sm text-gray-700 hover:bg-gray-50"><HeaderLabel text={headerLabels.nav.myWriteReceipts} /></Link>
                             {isClinicianRole(user?.role) && <Link to="/consultations" onClick={() => setIsMobileMenuOpen(false)} className="block rounded px-2 py-2 text-sm text-gray-700 hover:bg-gray-50">{consultationLabels(locale).title}</Link>}
                             {isClinicianRole(user?.role) && <Link to="/clinical-care-access" onClick={() => setIsMobileMenuOpen(false)} className="block rounded px-2 py-2 text-sm text-gray-700 hover:bg-gray-50">{clinicalCareAccessLabels(locale).title}</Link>}

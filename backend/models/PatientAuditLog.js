@@ -12,6 +12,7 @@ const PatientAuditLogSchema = new mongoose.Schema(
                 "PATIENT_DELETE",
                 "RECEPTION_RAMQ_LOOKUP",
                 "RECEPTION_HISTORY_READ",
+                "RECEPTION_CALLBACK_LIST_READ",
                 "RECEPTION_ATTENDANCE_UPDATE",
                 "CONSULTATION_READ",
                 "CONSULTATION_NOTE_CREATE",

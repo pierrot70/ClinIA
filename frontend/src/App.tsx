@@ -26,6 +26,7 @@ import UserRegisterPage from "./pages/UserRegisterPage";
 import {ClinicalAnalyzePage} from "./pages/ClinicalAnalyzePage";
 import { AppointmentsPage } from "./pages/AppointmentsPage";
 import { AppointmentsListPage } from "./pages/AppointmentsList";
+import { WalkInCallbacksPage } from "./pages/WalkInCallbacksPage";
 import { WalkInArrivalPage } from "./pages/WalkInArrivalPage";
 import { PatientsPage } from "./pages/PatientsPage";
 import { ConsultationsPage } from "./pages/ConsultationsPage";
@@ -349,6 +350,14 @@ const App: React.FC = () => {
                         element={
                             <ProtectedRoute allowedRoles={[...OWN_CLINICAL_ROLES]}>
                                 <AppointmentsListPage />
+                            </ProtectedRoute>
+                        }
+                    />
+                    <Route
+                        path="/walk-in-callbacks"
+                        element={
+                            <ProtectedRoute allowedRoles={["RECEPTION"]}>
+                                <WalkInCallbacksPage />
                             </ProtectedRoute>
                         }
                     />

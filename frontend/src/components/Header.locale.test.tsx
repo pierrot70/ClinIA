@@ -1,3 +1,4 @@
+import { walkInWaitlistLabels } from "../i18n/walkInWaitlistLabels";
 import { clinicalCareAccessLabels } from "../i18n/clinicalCareAccessLabels";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -85,6 +86,7 @@ describe("primary navigation follows the authenticated role", () => {
     fireEvent.click(screen.getByRole("button", { name: localizeHeaderUiLabel(UI_LABELS_FR.header.controls.openMenu, locale)! }));
     expect(screen.queryByRole("link", { name: quick })).not.toBeInTheDocument();
     expect(screen.queryByRole("link", { name: summary })).not.toBeInTheDocument();
+    expect(screen.getAllByRole("link", { name: walkInWaitlistLabels(locale).callbacks })).toHaveLength(2);
     const mobileLinks = screen.getAllByRole("link", { name: arrival });
     expect(mobileLinks.length).toBeGreaterThan(links.length);
     mobileLinks.forEach(link => expect(link).toHaveAttribute("href", "/walk-in-arrival"));
@@ -106,6 +108,7 @@ describe("primary navigation follows the authenticated role", () => {
     const links = screen.getAllByRole("link", { name: clinical });
     links.forEach(link => expect(link).toHaveAttribute("href", "/clinical"));
     expect(screen.queryByRole("link", { name: UI_LABELS_FR.header.nav.walkInArrival })).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: UI_LABELS_FR.walkInWaitlist.callbacks })).not.toBeInTheDocument();
     fireEvent.click(links[0]);
     expect(screen.getByTestId("current-path")).toHaveTextContent("/clinical");
   });

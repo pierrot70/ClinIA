@@ -9,6 +9,7 @@ import { AdminUser } from "../models/AdminUser.js";
 import { Clinique } from "../models/Clinique.js";
 import { Specialist } from "../models/Specialist.js";
 import { Patient } from "../models/Patient.js";
+import { WalkInWaitlistEntry } from "../models/WalkInWaitlistEntry.js";
 import { Appointment } from "../models/Appointment.js";
 import { PatientAuditLog } from "../models/PatientAuditLog.js";
 import { WriteOperationAuditLog } from "../models/WriteOperationAuditLog.js";
@@ -233,4 +234,56 @@ it("40 walk-ins succeed, the 41st gets alternatives, and the last place is prote
     expect(await Appointment.countDocuments({ specialist: urgentologists[0], date: day, status: { $in: ["scheduled", "completed"] } })).toBe(20);
     expect(await Patient.countDocuments()).toBe(42);
     console.log("RACE_OK one success, one quota rejection; no orphan patient from the losing transaction.");
+});
+
+it("reveals only the consented callback coordinate when a local WalkIn slot becomes free", async () => {
+    const other = await Clinique.create({ nom: "clinique_B_12345678", num_civique: "2", rue: "Test", code_postal: "H0H0H0" });
+    const slot = new Date(`${day}T09:00:00-05:00`);
+    await Specialist.updateMany({}, { $set: { practiceLocations: [{ clinique: other._id, walkInDisponibilites: [slot] }] } });
+    await Specialist.updateOne({ _id: family }, { $set: { practiceLocations: [{ clinique: clinic, disponibilites: [slot] }] } });
+    const fixtures = [
+        { channel: "phone", expectedField: "telephone" },
+        { channel: "sms", expectedField: "telephoneSms" },
+        { channel: "email", expectedField: "courriel" },
+        { channel: "sms", missingSms: true },
+        { channel: "email", archived: true },
+        { channel: "phone", otherClinic: true },
+        { channel: "sms", missingConsent: true },
+    ];
+    const expectedPatients = [];
+    for (const [index, fixture] of fixtures.entries()) {
+        const patient = await Patient.create({ ...identity(100 + index), telephone: `514555010${index}`,
+            telephoneSms: fixture.missingSms ? undefined : `438555010${index}`, courriel: `test${index}@example.invalid`,
+            archivedAt: fixture.archived ? new Date() : null });
+        const entry = await WalkInWaitlistEntry.create({ patient: patient._id, clinic: fixture.otherClinic ? other._id : clinic,
+            channel: fixture.channel, enrolledBy: auth.userId, consentedAt: new Date(slot.getTime() - index * 1000) });
+        if (fixture.missingConsent) await WalkInWaitlistEntry.collection.updateOne({ _id: entry._id }, { $unset: { consentedAt: "" } });
+        if (!fixture.archived && !fixture.otherClinic && !fixture.missingConsent) {
+            expectedPatients.unshift({ entryId: String(entry._id), nom: patient.nom, prenom: patient.prenom,
+                channel: fixture.channel, contact: fixture.missingSms ? null : patient[fixture.expectedField] });
+        }
+    }
+    const path = `/waitlist/callbacks?clinicId=${clinic}`;
+    const empty = { availableSlot: null, patients: [] };
+    expect((await request(`/waitlist/callbacks?clinicId=${other._id}`)).status).toBe(403);
+    expect((await request(path)).data).toEqual(empty); // Only a regular slot locally; WalkIn slots elsewhere.
+    await Specialist.updateOne({ _id: family }, { $set: { "practiceLocations.0.walkInDisponibilites": [slot] } });
+    expect((await book(200, family, "09:00")).status).toBe(201);
+    expect((await request(path)).data).toEqual(empty); // Occupied slot, even though the schedule contains it.
+    const booked = await Appointment.findOne({ specialist: family, status: "scheduled" });
+    const doctor = await Specialist.findById(family);
+    const { updateAppointmentStatus } = await import("../services/appointments.js");
+    await updateAppointmentStatus(String(booked._id), "cancelled", { userId: String(doctor.accountUserId), role: "MEDECIN" },
+        { cancellationReason: "patient" });
+    const response = await fetch(base + path);
+    expect(response.status).toBe(200);
+    expect(response.headers.get("cache-control")).toBe("no-store");
+    expect((await response.json()).data).toEqual({
+        availableSlot: { date: day, time: "09:00" }, patients: expectedPatients,
+    });
+    const audit = await PatientAuditLog.findOne({ action: "RECEPTION_CALLBACK_LIST_READ" }).lean();
+    expect(audit).toMatchObject({ outcome: "SUCCESS", actorRole: "RECEPTION", context: { receptionClinicId: clinic } });
+    expect(JSON.stringify(audit)).not.toContain("555010");
+    auth.role = "MEDECIN";
+    expect((await request(path)).status).toBe(403);
 });

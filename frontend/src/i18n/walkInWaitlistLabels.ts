@@ -4,6 +4,14 @@ import { baseUiLocale } from "./uiLocales";
 const source = UI_LABELS_FR.walkInWaitlist;
 const languages = ["fr", "en", "es", "ko", "vi", "no", "ja", "zh", "he"];
 const rows: Record<keyof typeof source, readonly string[]> = {
+    callbacks: [source.callbacks, "Patients to contact", "Pacientes por contactar", "연락할 환자", "Bệnh nhân cần liên hệ", "Pasienter å kontakte", "連絡待ちの患者", "待联系患者", "מטופלים ליצירת קשר"],
+    noCallbackSlot: [source.noCallbackSlot, "No walk-in slot is available at this clinic.", "No hay horarios sin cita disponibles en esta clínica.", "이 클리닉에는 예약 가능한 당일 방문 시간이 없습니다.", "Phòng khám này chưa có khung giờ khám không hẹn trước.", "Ingen ledige drop-in-timer ved denne klinikken.", "このクリニックに空いている予約外の枠はありません。", "本诊所没有可用的临时就诊时段。", "אין תור פנוי ללא הזמנה במרפאה זו."],
+    callbackSlot: [source.callbackSlot, "Available appointment", "Horario disponible", "예약 가능 시간", "Khung giờ trống", "Ledig time", "空き枠", "可用时段", "תור פנוי"],
+    noCallbacks: [source.noCallbacks, "No patients to contact at this clinic.", "No hay pacientes por contactar en esta clínica.", "이 클리닉에는 연락할 환자가 없습니다.", "Phòng khám này không có bệnh nhân cần liên hệ.", "Ingen pasienter å kontakte ved denne klinikken.", "このクリニックには連絡待ちの患者はいません。", "本诊所没有待联系的患者。", "אין מטופלים ליצירת קשר במרפאה זו."],
+    callbackPatient: [source.callbackPatient, "Patient", "Paciente", "환자", "Bệnh nhân", "Pasient", "患者", "患者", "מטופל"],
+    callbackContact: [source.callbackContact, "Contact detail", "Dato de contacto", "연락처", "Thông tin liên hệ", "Kontaktopplysning", "連絡先", "联系方式", "פרטי קשר"],
+    callbackMissing: [source.callbackMissing, "Contact detail missing", "Falta el dato de contacto", "연락처 없음", "Thiếu thông tin liên hệ", "Kontaktopplysning mangler", "連絡先未登録", "缺少联系方式", "פרטי קשר חסרים"],
+    callbackError: [source.callbackError, "Unable to load patients to contact.", "No se pudo cargar la lista de pacientes por contactar.", "연락할 환자 목록을 불러오지 못했습니다.", "Không thể tải danh sách bệnh nhân cần liên hệ.", "Kunne ikke laste listen over pasienter å kontakte.", "連絡待ち患者一覧を読み込めませんでした。", "无法加载待联系患者列表。", "טעינת רשימת המטופלים ליצירת קשר נכשלה."],
     withdraw: [source.withdraw, "Remove from waitlist", "Retirar de la lista de espera", "대기 명단에서 제외", "Rút khỏi danh sách chờ", "Fjern fra ventelisten", "待機リストから外す", "移出候补名单", "הסרה מרשימת ההמתנה"],
     withdrawPrompt: [source.withdrawPrompt, "Remove {patient} from the waitlist at {clinic}?", "¿Retirar a {patient} de la lista de espera de {clinic}?", "{clinic} 대기 명단에서 {patient} 환자를 제외할까요?", "Rút {patient} khỏi danh sách chờ của {clinic}?", "Fjerne {patient} fra ventelisten ved {clinic}?", "{clinic}の待機リストから{patient}さんを外しますか？", "要将{patient}移出{clinic}的候补名单吗？", "להסיר את {patient} מרשימת ההמתנה של {clinic}?"],
     withdrawConfirm: [source.withdrawConfirm, "Confirm removal", "Confirmar el retiro", "제외 확인", "Xác nhận rút tên", "Bekreft fjerning", "削除を確定", "确认移出", "אישור ההסרה"],

@@ -20,6 +20,9 @@ export function minimizePatientAuditContext(context) {
     const clinicalNoteVersion = context.clinicalNoteVersion;
     const result = {};
 
+    if (typeof context.receptionClinicId === "string" && /^[a-f0-9]{24}$/i.test(context.receptionClinicId)) {
+        result.receptionClinicId = context.receptionClinicId;
+    }
     if (secureRequest && typeof secureRequest === "object") {
         const selectedDocumentCount = Array.isArray(secureRequest.selectedDocumentIds)
             ? secureRequest.selectedDocumentIds.filter((value) => typeof value === "string" && value.trim()).length

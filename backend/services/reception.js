@@ -135,6 +135,47 @@ export async function listWalkInFamilyMedicineOptions({
     return searchWalkInOptions({ clinicId, patientId, previous, now, compareEarlier: compareEarlier === true, extendedSearchAccepted });
 }
 
+// A local slot triggers a callback list, not an appointment or an outbound message.
+export async function listReceptionWaitlistCallbacks({ clinicId, authUser, ip, now = new Date() }) {
+    if (authUser?.role !== "RECEPTION" || !authUser.userId) {
+        throw { code: "FORBIDDEN", message: "Accès réservé à la réception." };
+    }
+    if (typeof clinicId !== "string" || !/^[a-f\d]{24}$/i.test(clinicId)) throw invalidInput("Clinique invalide.");
+    await assertReceptionClinicAccess(clinicId, authUser);
+    const result = await searchWalkInOptions({ clinicId, now, localOnly: true });
+    const option = result.today[0] ?? result.future[0];
+    if (!option) return { availableSlot: null, patients: [] };
+
+    const patients = await WalkInWaitlistEntry.aggregate([
+        { $match: { clinic: new mongoose.Types.ObjectId(clinicId), consentedAt: { $type: "date" },
+            channel: { $in: ["phone", "sms", "email"] } } },
+        { $sort: { consentedAt: 1, _id: 1 } },
+        { $lookup: {
+            from: Patient.collection.name, localField: "patient", foreignField: "_id", as: "record",
+            let: { channel: "$channel" },
+            pipeline: [
+                { $match: { archivedAt: null } },
+                { $project: { _id: 0, nom: 1, prenom: 1, contact: { $switch: {
+                    branches: [
+                        { case: { $eq: ["$$channel", "phone"] }, then: "$telephone" },
+                        { case: { $eq: ["$$channel", "sms"] }, then: "$telephoneSms" },
+                        { case: { $eq: ["$$channel", "email"] }, then: "$courriel" },
+                    ], default: null,
+                } } } },
+            ],
+        } },
+        { $unwind: "$record" },
+        { $project: { _id: 0, entryId: { $toString: "$_id" }, channel: 1, nom: "$record.nom",
+            prenom: "$record.prenom", contact: { $ifNull: ["$record.contact", null] } } },
+    ]);
+    await recordPatientAuditEvent({
+        action: "RECEPTION_CALLBACK_LIST_READ", outcome: "SUCCESS", actorUserId: authUser.userId,
+        actorUsername: authUser.username, actorRole: authUser.role, ip,
+        requestPath: "/api/reception/waitlist/callbacks", context: { receptionClinicId: clinicId }, throwOnError: true,
+    });
+    return { availableSlot: { date: option.date, time: option.slots[0] }, patients };
+}
+
 export async function withdrawWalkInWaitlist({ clinicId, patientId, entryId, bookingProof, authUser, ip }) {
     if (authUser?.role !== "RECEPTION") throw { code: "FORBIDDEN", message: "Accès réservé à la réception." };
     if (![clinicId, patientId, entryId].every(id => typeof id === "string" && /^[a-f\d]{24}$/i.test(id))) {
@@ -353,18 +394,20 @@ function walkInSearchLimit(extended) {
         : { radiusKm: WALK_IN_RADIUS_KM, toleranceKm: WALK_IN_TOLERANCE_KM, maxDistanceKm: WALK_IN_MAX_DISTANCE_KM };
 }
 
-async function searchWalkInOptions({ clinicId, patientId, previous, now = new Date(), session = null, compareEarlier = false, extendedSearchAccepted = false }) {
+async function searchWalkInOptions({ clinicId, patientId, previous, now = new Date(), session = null, compareEarlier = false, extendedSearchAccepted = false, localOnly = false }) {
     const today = currentSchedulingDay(now);
     const origin = await Clinique.findOne({ _id: clinicId }, { nom: 1, lat: 1, long: 1 }).session(session).lean();
     if (!origin) throw invalidInput("Clinique introuvable.");
-    const specialists = await Specialist.find({ specialite: { $in: WALK_IN_SPECIALTY_PRIORITY } }).session(session).lean();
+    const specialistScope = { specialite: { $in: WALK_IN_SPECIALTY_PRIORITY } };
+    if (localOnly) specialistScope.$or = [{ "practiceLocations.clinique": clinicId }, { clinique_associer: clinicId }];
+    const specialists = await Specialist.find(specialistScope).session(session).lean();
     const accountIds = [...new Set(specialists.filter(s => s.accountUserId).map(s => String(s.accountUserId)))];
     const accounts = accountIds.length ? await AdminUser.find({ _id: { $in: accountIds }, role: { $in: ["MEDECIN", "IPS"] }, isActive: true }, { _id: 1, role: 1 }).session(session).lean() : [];
     const activeAccounts = new Map(accounts.map(account => [String(account._id), account.role]));
     const active = specialists.filter(s => WALK_IN_SPECIALTY_PRIORITY.includes(s.specialite)
         && activeAccounts.get(String(s.accountUserId)) === (s.specialite === IPS_SPECIALTY ? "IPS" : "MEDECIN"));
     const clinicIds = [...new Set(active.flatMap(s => getPracticeLocations(s).map(location => location.clinique)))];
-    const clinics = clinicIds.length ? await Clinique.find({ _id: { $in: clinicIds } }, { nom: 1, lat: 1, long: 1 }).session(session).lean() : [];
+    const clinics = !localOnly && clinicIds.length ? await Clinique.find({ _id: { $in: clinicIds } }, { nom: 1, lat: 1, long: 1 }).session(session).lean() : [];
     const localGeography = orderedWalkInClinics(origin, clinics);
     // A wider search is only meaningful after all potentially local clinics
     // could be checked. In distance order, local offers still take precedence.

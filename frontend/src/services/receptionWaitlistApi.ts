@@ -49,3 +49,24 @@ async function postWaitlist<T>(url: string, payload: Enrollment | Withdrawal): P
         }
     })());
 }
+
+export interface WalkInCallbacks {
+    availableSlot: { date: string; time: string } | null;
+    patients: {
+        entryId: string;
+        prenom: string;
+        nom: string;
+        channel: WalkInContactChannel;
+        contact: string | null;
+    }[];
+}
+
+export async function fetchWalkInCallbacks(clinicId: string, signal?: AbortSignal): Promise<ApiResponse<WalkInCallbacks>> {
+    try {
+        const query = new URLSearchParams({ clinicId });
+        const response = await authFetch(`/api/reception/waitlist/callbacks?${query}`, { signal, cache: "no-store" });
+        return await response.json() as ApiResponse<WalkInCallbacks>;
+    } catch {
+        return { error: { code: "NETWORK_ERROR", message: "", retryable: true } };
+    }
+}
