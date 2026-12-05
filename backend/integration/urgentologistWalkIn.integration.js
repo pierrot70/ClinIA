@@ -336,7 +336,18 @@ it("reveals only the consented callback coordinate when a local WalkIn slot beco
     const next = await freshLookup(101);
     await WalkInWaitlistEntry.create({ patient: next._id, clinic: other._id,
         channel: "sms", enrolledBy: auth.userId, consentedAt: new Date() });
-    await updateAppointmentStatus(await rebook(101), "no_show", clinician);
+    const absenceId = await rebook(101);
+    const priorEntries = () => WalkInWaitlistEntry.find({ patient: next._id }).sort({ _id: 1 }).lean();
+    const before = await priorEntries();
+    expect(before.length).toBeGreaterThan(0);
+    const bookingClock = new Date();
+    vi.setSystemTime(new Date(`${day}T08:59:59.999-05:00`));
+    await expect(updateAppointmentStatus(absenceId, "no_show", clinician)).rejects.toMatchObject({ code: "NO_SHOW_TOO_EARLY" });
+    expect((await Appointment.findById(absenceId)).status).toBe("scheduled");
+    expect(await priorEntries()).toEqual(before);
+    vi.setSystemTime(new Date(`${day}T09:00:00-05:00`));
+    await updateAppointmentStatus(absenceId, "no_show", clinician);
+    vi.setSystemTime(bookingClock); // The next independent booking also uses the 09:00 fixture.
     expect(await WalkInWaitlistEntry.countDocuments({ patient: next._id })).toBe(0);
 
     // Passing the scheduled date is not itself a no-show. Reception records the patient's statement.
@@ -366,4 +377,34 @@ it("reveals only the consented callback coordinate when a local WalkIn slot beco
     expect((await readQueue(path)).at(-1).entryId).toBe(String(newEntry._id));
     auth.role = "MEDECIN";
     expect((await request(path)).status).toBe(403);
+});
+
+it("limits an urgentologist's WalkIn reschedule to the assigned appointment without granting chart access", async () => {
+    const { getAvailableSlotSchedule, findNextAvailableRescheduleSlot, rescheduleAppointmentWithWriteVerification } = await import("../services/appointments.js");
+    const { getPatientById } = await import("../services/patients.js");
+    const specialist = urgentologists[0];
+    expect((await book(301, specialist, slots[0])).status).toBe(201);
+    const original = await Appointment.findOne({ specialist });
+    const id = String(original._id), patient = String(original.patient);
+    const physician = { userId: String(original.ownerUserId), role: "MEDECIN" };
+    const reader = { ...physician, userId: String(new mongoose.Types.ObjectId()) };
+    const context = { patient, clinique: clinic, excludeAppointmentId: id, authUser: physician };
+    const chartDenied = () => expect(getPatientById(patient, physician)).rejects.toMatchObject({ code: "NOT_FOUND" });
+    await chartDenied();
+    expect((await findNextAvailableRescheduleSlot(id, physician)).availableSlots).toContain(slots[1]);
+    const schedule = await getAvailableSlotSchedule(specialist, day, context);
+    expect(schedule.slots).toContain(slots[1]);
+    expect(schedule.existingAppointmentTimes).toEqual([]);
+    for (const changes of [{ authUser: reader }, { patient: String(new mongoose.Types.ObjectId()) },
+        { clinique: String(new mongoose.Types.ObjectId()) }, { excludeAppointmentId: null }]) {
+        await expect(getAvailableSlotSchedule(specialist, day, { ...context, ...changes })).rejects.toMatchObject({ code: "INVALID_INPUT" });
+    }
+    await expect(getAvailableSlotSchedule(urgentologists[1], day, context)).rejects.toMatchObject({ code: "INVALID_INPUT" });
+    await expect(findNextAvailableRescheduleSlot(id, reader)).rejects.toMatchObject({ code: "NOT_FOUND" });
+    const { appointment } = await rescheduleAppointmentWithWriteVerification(id, { date: day, time: slots[1], clinique: clinic }, physician, {
+        actorRole: physician.role, actorUserId: physician.userId, actorUsername: "urgentologue_1", changedFields: ["status"],
+    });
+    expect(String(appointment.rescheduledFrom)).toBe(id);
+    await expect(getAvailableSlotSchedule(specialist, day, context)).rejects.toMatchObject({ code: "INVALID_INPUT" });
+    await chartDenied();
 });

@@ -1013,8 +1013,35 @@ describe("appointments service", () => {
         expect(bookingGuardUpdateOne).toHaveBeenCalledTimes(1);
     });
 
+    it("refuse une absence prématurée sans toucher à la réservation ni aux priorités", async () => {
+        const appointment = buildAppointment({ waitlistEntryIds: ["original-entry"] });
+        findOne.mockResolvedValue(appointment);
+        vi.useFakeTimers();
+        try {
+            vi.setSystemTime(new Date("2099-01-01T14:59:59.999Z")); // 09:59:59 à Montréal
+            await expect(updateAppointmentStatus(appointment._id, "no_show", authUser))
+                .rejects.toMatchObject({ code: "NO_SHOW_TOO_EARLY" });
+            expect(appointment.status).toBe("scheduled");
+            expect(appointment.waitlistEntryIds).toEqual(["original-entry"]);
+            expect(appointment.save).not.toHaveBeenCalled();
+            expect(mongoose.startSession).not.toHaveBeenCalled();
+            expect(bookingGuardUpdateOne).not.toHaveBeenCalled();
+        } finally { vi.useRealTimers(); }
+    });
+
+    it.each(["15:00:00.000", "15:00:01.000"])("autorise l’absence dès le début (%s UTC)", async (utc) => {
+        vi.useFakeTimers();
+        try {
+            vi.setSystemTime(new Date(`2099-01-01T${utc}Z`));
+            const appointment = buildAppointment({});
+            findOne.mockResolvedValue(appointment);
+            await updateAppointmentStatus(appointment._id, "no_show", authUser);
+            expect(appointment.status).toBe("no_show");
+        } finally { vi.useRealTimers(); }
+    });
+
     it("enregistre explicitement l'absence du patient", async () => {
-        const appointment = buildAppointment({ status: "scheduled" });
+        const appointment = buildAppointment({ date: "2000-01-01", status: "scheduled" });
         findOne.mockResolvedValue(appointment);
 
         const result = await updateAppointmentStatus(

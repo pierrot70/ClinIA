@@ -1,7 +1,7 @@
 import { SPECIALTIES } from "../data/specialties";
 import { UI_LOCALES } from "../i18n/uiLocales";
 import { appointmentSpecialtyLabel } from "../i18n/appointmentSpecialtyLabels";
-import { cleanup, fireEvent, render, screen, within, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MemoryRouter } from "react-router-dom";
 import { HomeI18nContext } from "../contexts/HomeI18nContext";
@@ -42,6 +42,25 @@ beforeEach(() => {
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 
 describe("appointment feedback follows the selected language", () => {
+    it("unlocks absence at the clinic start minute without reloading the list", async () => {
+        vi.useFakeTimers();
+        try {
+            // The fixture is scheduled in Toronto, where daylight saving time is active.
+            vi.setSystemTime(new Date("2026-10-10T13:59:59.999Z"));
+            await act(async () => { render(<Page locale="fr-CA" />); });
+            const button = screen.getByRole("button", { name: "Patient absent" });
+            expect(button).toBeDisabled();
+            expect(button).toHaveAccessibleDescription("Absence possible à partir de l’heure du rendez-vous.");
+            fireEvent.click(button);
+            expect(window.confirm).not.toHaveBeenCalled();
+            expect(api.update).not.toHaveBeenCalled();
+            const reads = api.list.mock.calls.length;
+            await act(async () => { await vi.advanceTimersByTimeAsync(1); });
+            expect(button).toBeEnabled();
+            expect(api.list.mock.calls).toHaveLength(reads);
+        } finally { vi.useRealTimers(); }
+    });
+
     it("updates the confirmation and receipt wording after saving while retaining identifiers", async () => {
         const { rerender } = render(<Page locale="fr-CA" />);
         const row = await screen.findByRole("row", { name: /Patient synthétique/ });

@@ -43,6 +43,31 @@ import { useAuth } from "../hooks/useAuth";
 /* Hook debounce                                                       */
 /* ------------------------------------------------------------------ */
 
+// Match the scheduling service's clinic timezone, independently of the viewer's device.
+const clinicMinuteFormat = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "America/Toronto", year: "numeric", month: "2-digit", day: "2-digit",
+    hourCycle: "h23", hour: "2-digit", minute: "2-digit",
+});
+function clinicMinute() {
+    const parts = Object.fromEntries(clinicMinuteFormat.formatToParts(new Date()).map(p => [p.type, p.value]));
+    return `${parts.year}-${parts.month}-${parts.day}T${parts.hour}:${parts.minute}`;
+}
+function useClinicMinute() {
+    const [minute, setMinute] = useState(clinicMinute);
+    useEffect(() => {
+        let timer: number;
+        const sync = () => {
+            window.clearTimeout(timer);
+            setMinute(clinicMinute());
+            timer = window.setTimeout(sync, 60000 - (Date.now() % 60000));
+        };
+        sync();
+        window.addEventListener("focus", sync);
+        return () => { window.clearTimeout(timer); window.removeEventListener("focus", sync); };
+    }, []);
+    return minute;
+}
+
 function useDebounce<T>(value: T, delay = 300): T {
     const [debounced, setDebounced] = useState(value);
 
@@ -71,6 +96,7 @@ export function AppointmentsListPage() {
     const [appointments, setAppointments] = useState<Appointment[]>([]);
     const [loading, setLoading] = useState(false);
     const [error, setError] = useState<ApiError | null>(null);
+    const currentClinicMinute = useClinicMinute();
     const [busyIds, setBusyIds] = useState<Record<string, boolean>>({});
     const [pendingCancellation, setPendingCancellation] = useState<PendingCancellation | null>(null);
     const cancellationDialog = useRef<HTMLDialogElement>(null);
@@ -895,6 +921,7 @@ export function AppointmentsListPage() {
                             const resolvedSpecialist = resolveSpecialist(
                                 a.specialist
                             );
+                            const hasStarted = Boolean(a.date && a.time && `${a.date}T${a.time}` <= currentClinicMinute);
                             const canResolve = ["scheduled", "awaiting_confirmation"].includes(a.status);
 
                             return (
@@ -1136,7 +1163,8 @@ export function AppointmentsListPage() {
                                             </button>
 
                                             <button
-                                                disabled={busyIds[a._id] || !canResolve}
+                                                aria-describedby={!hasStarted ? `absence-time-${a._id}` : undefined}
+                                                disabled={busyIds[a._id] || !canResolve || !hasStarted}
                                                 className="rounded bg-amber-500 px-2 py-1 text-xs font-semibold text-amber-950 hover:bg-amber-600 disabled:cursor-not-allowed disabled:opacity-45"
                                                 onClick={() => handleAction(a._id, () => updateAppointmentStatus(a._id, "no_show"), {
                                                     confirmMessage: appointmentLabels.feedback.confirmNoShow,
@@ -1145,6 +1173,9 @@ export function AppointmentsListPage() {
                                             >
                                                 {localize("noShow", appointmentLabels.actions.markNoShow)}
                                             </button>
+                                            {!hasStarted && <small id={`absence-time-${a._id}`} className="text-xs text-slate-600">
+                                                {localize("noShowTiming", "Absence possible à partir de l’heure du rendez-vous.")}
+                                            </small>}
 
                                             <button
                                                 disabled={busyIds[a._id] || !canResolve}

@@ -487,6 +487,11 @@ export async function updateAppointmentStatus(id, newStatus, authUser, { session
         };
     }
 
+    // Stored appointment times are clinic wall times, including for remote users.
+    if (newStatus === "no_show" && !isSchedulingDateTimePast(appointment.date, appointment.time)) {
+        throw { code: "NO_SHOW_TOO_EARLY", message: "L’absence peut être enregistrée à partir de l’heure du rendez-vous." };
+    }
+
     if (closesWaitlist && !session && (appointment.waitlistEntryIds?.length ||
         (appointment.waitlistEntryIds === undefined && appointment.createdAt))) {
         return runAppointmentWriteTransaction(transaction => updateAppointmentStatus(id, newStatus, authUser,
@@ -1271,17 +1276,7 @@ export async function findNextAvailableRescheduleSlot(id, authUser) {
         ).sort();
 
         for (const date of dates) {
-            const schedule = await getAvailableSlotSchedule(
-                String(specialist._id),
-                date,
-                {
-                    patient: String(appointment.patient),
-                    authUser,
-                    clinique: location.clinique,
-                    excludeAppointmentId: String(appointment._id),
-                    ...(isUrgentologist(specialist.specialite) ? { slotType: "walk_in" } : {}),
-                }
-            );
+            const schedule = await slotsForAssignedAppointment(appointment, specialist, date, location.clinique);
             const time = schedule.slots[0];
             if (!time) continue;
 
@@ -1458,7 +1453,40 @@ export async function getAvailableSlots(
     return schedule.slots;
 }
 
-export async function getAvailableSlotSchedule(
+// Called only with a scheduled appointment already read within the actor's owner scope.
+async function slotsForAssignedAppointment(appointment, practitioner, date, clinic, now) {
+    const location = clinic ?? (appointment.clinique && String(appointment.clinique));
+    if (!practitioner || (location && !hasPracticeLocation(practitioner, location))) {
+        throw { code: "INVALID_INPUT", message: "Clinique non disponible pour ce rendez-vous." };
+    }
+    const { slots, maximumAppointmentsReached } = await calculateSlotSchedule(
+        String(appointment.specialist), date, {
+            patient: String(appointment.patient), excludeAppointmentId: String(appointment._id),
+            clinique: location, now, slotType: isUrgentologist(practitioner.specialite) ? "walk_in" : "regular",
+        }
+    );
+    // This form may see bookable times, never the patient's other appointment times.
+    return { slots, existingAppointmentTimes: [], maximumAppointmentsReached };
+}
+
+export async function getAvailableSlotSchedule(specialist, date, options = {}) {
+    const { authUser, excludeAppointmentId, patient, clinique, now } = options;
+    if (!authUser || excludeAppointmentId == null) return calculateSlotSchedule(specialist, date, options);
+
+    const invalid = () => ({ code: "INVALID_INPUT", message: "Rendez-vous indisponible pour ce report." });
+    const validId = id => typeof id === "string" && /^[a-f0-9]{24}$/i.test(id);
+    if (![excludeAppointmentId, specialist, patient].every(validId) || (clinique != null && !validId(clinique))) throw invalid();
+    const appointment = await Appointment.findOne({
+        _id: excludeAppointmentId, ...buildOwnerScope(authUser), status: "scheduled", specialist, patient,
+    }, "_id specialist patient clinique").lean();
+    if (!appointment) throw invalid();
+    const practitioner = await Specialist.findById(appointment.specialist, {
+        specialite: 1, clinique_associer: 1, "practiceLocations.clinique": 1,
+    }).lean();
+    return slotsForAssignedAppointment(appointment, practitioner, date, clinique, now);
+}
+
+async function calculateSlotSchedule(
     specialist,
     date,
     {

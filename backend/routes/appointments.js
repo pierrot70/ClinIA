@@ -830,6 +830,7 @@ router.patch("/:id/status", async (req, res) => {
             [
                 "INVALID_ID",
                 "INVALID_STATUS",
+                "NO_SHOW_TOO_EARLY",
                 "STATUS_IMMUTABLE",
                 "INVALID_CANCELLATION_REASON",
                 "CANCELLATION_REASON_REQUIRED",
