@@ -23,7 +23,7 @@ export default defineConfig({
     host: true,
     proxy: {
       "/api": {
-        target: "http://backend:4000",
+        target: process.env.CLINIA_DEV_API_PROXY_TARGET || "http://backend:4000",
         changeOrigin: true,
       },
     },

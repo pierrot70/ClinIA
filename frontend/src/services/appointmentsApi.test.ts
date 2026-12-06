@@ -33,7 +33,7 @@ describe("resolveSpecialistAvailabilityRequest", () => {
         });
 
         expect(authFetchMock).toHaveBeenCalledWith(
-            "http://localhost:4000/api/appointments/availability-requests/66d000000000000000000001/resolve",
+            "/api/appointments/availability-requests/66d000000000000000000001/resolve",
             { method: "PATCH" }
         );
     });

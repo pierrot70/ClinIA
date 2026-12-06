@@ -1,20 +1,18 @@
-const RAW_API_URL = (import.meta.env.VITE_API_URL as string | undefined) || "";
+const loopbackHosts = new Set(["localhost", "127.0.0.1", "[::1]"]);
 
-function getFallbackApiUrl() {
-  if (typeof window === "undefined") {
-    return "";
+export function resolveApiBase(configured: string, page?: URL): string {
+  if (!configured || configured === "/") return "";
+
+  // An older local launcher used the frontend's absolute URL to reach its proxy.
+  // Keep that proxy on the tab's origin when the same port is opened by its IP.
+  if (page && loopbackHosts.has(page.hostname) && URL.canParse(configured)) {
+    const target = new URL(configured);
+    if (loopbackHosts.has(target.hostname) && target.protocol === page.protocol &&
+        target.port === page.port && target.pathname === "/" && !target.search && !target.hash &&
+        !target.username && !target.password) return "";
   }
-
-  const hostname = window.location.hostname;
-  if (hostname === "localhost" || hostname === "127.0.0.1" || hostname === "::1") {
-    return "http://localhost:4000";
-  }
-
-  return "";
+  return configured.replace(/\/$/, "");
 }
 
-const normalizedRawApiUrl = RAW_API_URL || getFallbackApiUrl();
-
-export const API_URL = normalizedRawApiUrl.endsWith("/")
-  ? normalizedRawApiUrl.slice(0, -1)
-  : normalizedRawApiUrl;
+export const API_URL = resolveApiBase(import.meta.env.VITE_API_URL || "",
+  typeof window === "undefined" ? undefined : new URL(window.location.href));

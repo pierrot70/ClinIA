@@ -28,7 +28,12 @@ if [[ "${EARLY_MODE^^}" == "STAGING" || "${EARLY_MODE^^}" == "DEV_RS" ]]; then
   PULL="${PULL:-0}"
   STAGING_FRONTEND_HOST="${STAGING_FRONTEND_HOST:-127.0.0.1}"
   STAGING_FRONTEND_PORT="${STAGING_FRONTEND_PORT:-5174}"
-  STAGING_FRONTEND_API_URL="${STAGING_FRONTEND_API_URL:-http://localhost:4002}"
+  STAGING_FRONTEND_API_URL="${STAGING_FRONTEND_API_URL:-/}"
+  if rebuild_in_container; then
+    STAGING_PROXY_DEFAULT="http://backend:4000"
+  else
+    STAGING_PROXY_DEFAULT="http://127.0.0.1:4002"
+  fi
   STAGING_FRONTEND_LOG_FILE="${STAGING_FRONTEND_LOG_FILE:-/tmp/clinia-staging-frontend-vite.log}"
   START_DOCKER_DESKTOP="${START_DOCKER_DESKTOP:-1}"
   DOCKER_DESKTOP_WAIT_SECONDS="${DOCKER_DESKTOP_WAIT_SECONDS:-75}"
@@ -140,7 +145,7 @@ if [[ "${EARLY_MODE^^}" == "STAGING" || "${EARLY_MODE^^}" == "DEV_RS" ]]; then
     echo "Demarrage du frontend Vite api=$STAGING_FRONTEND_API_URL port=$STAGING_FRONTEND_PORT"
     (
       cd "$ROOT_DIR/frontend"
-      VITE_API_URL="$STAGING_FRONTEND_API_URL" \
+      CLINIA_DEV_API_PROXY_TARGET="${CLINIA_DEV_API_PROXY_TARGET:-$STAGING_PROXY_DEFAULT}" VITE_API_URL="$STAGING_FRONTEND_API_URL" \
         nohup npm run dev -- --host "$STAGING_FRONTEND_HOST" --port "$STAGING_FRONTEND_PORT" --strictPort \
           >"$STAGING_FRONTEND_LOG_FILE" 2>&1 &
     )
@@ -215,6 +220,7 @@ if [[ "${EARLY_MODE^^}" == "STAGING" || "${EARLY_MODE^^}" == "DEV_RS" ]]; then
   headline "Restarting staging frontend"
   restart_staging_frontend
   wait_for_staging_url "frontend" "http://$STAGING_FRONTEND_HOST:$STAGING_FRONTEND_PORT"
+  wait_for_staging_url "frontend API proxy" "http://$STAGING_FRONTEND_HOST:$STAGING_FRONTEND_PORT/api/health/ready"
 
   sdc exec -T mongo-rs-1 sh -c 'mongosh --quiet \
     --username "$CLINIA_RS_ROOT_USERNAME" \

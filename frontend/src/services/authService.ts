@@ -689,7 +689,7 @@ function resolveApiUrl(input: RequestInfo | URL): RequestInfo | URL {
     }
 
     if (input instanceof URL && input.origin === window.location.origin) {
-        return new URL(`${API_URL}${input.pathname}${input.search}`);
+        return new URL(`${API_URL}${input.pathname}${input.search}`, input.origin);
     }
 
     return input;
