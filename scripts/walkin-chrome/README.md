@@ -178,6 +178,16 @@ active, Chrome affichait encore cette clinique, le compte `receptioncool1`
 et le rôle `RECEPTION` après l’actualisation de la page « Walk-in arrival ».
 **Test réussi.**
 
+### 6 décembre 2026 · Sessions simultanées dans Chrome et Safari · `562816c`
+
+Sur `clinique-ai.ca`, le compte `receptioncool1` était connecté simultanément
+dans Chrome sur le PC et dans Safari sur l’iPhone. Après une première
+actualisation de Chrome, la page WalkIn affichait toujours le compte et le rôle
+`RECEPTION`. Le testeur a ensuite actualisé Safari et confirmé que la session
+restait ouverte sur l’iPhone. Une dernière actualisation de Chrome a de nouveau
+affiché `receptioncool1` et `RECEPTION` sur la page WalkIn. **Test réussi.**
+Aucun des deux appareils n’a demandé de reconnexion.
+
 ### 5 décembre 2026 · Rappels à Mascouche après un report ou une absence · `a3b54de`
 
 Deux tests réussis en production dans Chrome au GMF Clinique Médicale Mascouche.
