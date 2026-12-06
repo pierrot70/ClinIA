@@ -149,6 +149,41 @@ nécessaires à la reprise du nettoyage. Les journaux d’audit restent en place
 
 ## Historique des validations en production
 
+### 5 décembre 2026 · Rappels à Mascouche après un report ou une absence · `a3b54de`
+
+Deux tests réussis en production dans Chrome au GMF Clinique Médicale Mascouche.
+Le médecin de test `test1` a modifié les rendez-vous et `receptioncool1` a
+vérifié « Patients à rappeler ». Les heures indiquées sont celles de Montréal.
+
+**Report, puis annulation pour urgence clinique.** Le médecin a reporté le
+rendez-vous de A du 5 décembre à 8 h 15 au 7 décembre à 11 h 15. Après
+actualisation, la réception voyait **B seulement**. Le médecin a ensuite annulé
+le rendez-vous reporté avec le motif « Urgence clinique ». Après une nouvelle
+actualisation, la réception voyait **A en premier, puis B**. MongoDB a confirmé
+que les identifiants d’inscription et les dates de consentement des deux
+patients étaient inchangés. A avait donc retrouvé sa priorité d’origine.
+
+Le nettoyage a retiré les deux dossiers fictifs, leurs inscriptions, les deux
+rendez-vous et les deux créneaux de test. Une relecture de MongoDB a confirmé
+que l’inscription préexistante à Mascouche et les **trois audits d’écriture**
+du test étaient conservés.
+
+**« Patient absent » avant et après l’heure.** Pour un autre patient fictif A,
+le bouton était désactivé avant le rendez-vous du 5 décembre à 12 h 05.
+Chrome affichait « Absence possible à partir de l’heure du rendez-vous. »
+Le rendez-vous restait planifié et MongoDB confirmait que l’inscription
+existait toujours. À 12 h 05, le bouton est devenu actif sans actualisation.
+Le clic du médecin a fait passer le statut à « Patient absent ». Avec un
+créneau WalkIn libre le 7 décembre à 11 h 30, la réception voyait le créneau
+et le message « No patients to contact at this clinic. ». **A n’était pas
+revenu dans les rappels.** MongoDB a confirmé qu’il ne restait aucune
+inscription pour ce patient.
+
+Le créneau de 11 h 30 était toujours libre et a été retiré. Après nettoyage,
+MongoDB a confirmé qu’il ne restait ni dossier, ni rendez-vous, ni inscription
+pour ce patient fictif. Les **deux audits d’écriture** étaient conservés,
+l’un pour le changement de statut, l’autre pour le retrait de l’inscription.
+
 ### 22 novembre 2026 · Recherche sans résultat et distance proposée · `4cded3ec`
 
 Test réussi en production dans Chrome avec le compte de test RECEPTION, depuis
