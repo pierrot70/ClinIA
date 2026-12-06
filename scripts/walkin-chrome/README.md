@@ -147,6 +147,23 @@ Conserver `passe-en-cours.json` si le nettoyage échoue ou si la préparation
 s’interrompt après le contrôle initial. Il contient les références
 nécessaires à la reprise du nettoyage. Les journaux d’audit restent en place.
 
+## Historique des validations en staging
+
+### 6 décembre 2026 · Sessions simultanées sur PC et iPhone
+
+Le compte de test `reception3` était connecté en même temps dans Chrome sur
+le PC et dans Safari sur l’iPhone. Une première actualisation de Chrome a
+conservé la session du PC. Après avoir actualisé Safari, le testeur a confirmé
+que le compte était toujours connecté sur l’iPhone. Une dernière actualisation
+de Chrome a affiché de nouveau la page « Walk-in arrival », le compte
+`reception3`, le rôle `RECEPTION` et la clinique active **GMF Mascouche**.
+**Test réussi.** Les deux sessions sont restées ouvertes sans nouvelle connexion.
+
+Après le test, le relais HTTPS privé Tailscale et le frontal temporaire de
+l’iPhone ont été retirés, et la configuration d’origine de l’API a été rétablie.
+Le lien de l’iPhone ne répondait plus. Sur le PC, l’API locale de staging
+répondait toujours avec le statut `ok` et MongoDB connecté.
+
 ## Historique des validations en production
 
 ### 6 décembre 2026 · Session RECEPTION après actualisation dans Chrome · `562816c`
