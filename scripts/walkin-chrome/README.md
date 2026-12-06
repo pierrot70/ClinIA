@@ -149,6 +149,18 @@ nécessaires à la reprise du nettoyage. Les journaux d’audit restent en place
 
 ## Historique des validations en production
 
+### 6 décembre 2026 · Session RECEPTION après actualisation dans Chrome · `562816c`
+
+Sur `clinique-ai.ca`, le compte de test `receptioncool1` s’est connecté dans
+Chrome. La page « Walk-in arrival » affichait le compte, le rôle `RECEPTION`
+et le choix de clinique. Après actualisation du même onglet, la page affichait
+de nouveau ces trois éléments sans demander de reconnexion.
+
+Lors d’un second essai avec **GMF Clinique Médicale Mascouche** comme clinique
+active, Chrome affichait encore cette clinique, le compte `receptioncool1`
+et le rôle `RECEPTION` après l’actualisation de la page « Walk-in arrival ».
+**Test réussi.**
+
 ### 5 décembre 2026 · Rappels à Mascouche après un report ou une absence · `a3b54de`
 
 Deux tests réussis en production dans Chrome au GMF Clinique Médicale Mascouche.
