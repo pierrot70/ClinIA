@@ -2,6 +2,8 @@
 
 Use this checklist when ClinIA appears unavailable or degraded.
 
+Les [journaux techniques de staging](staging-logging.md) disposent d’un guide séparé pour la collecte, la conservation et le test de reconstruction.
+
 ## Current production path
 
 ```text

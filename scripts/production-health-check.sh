@@ -11,6 +11,9 @@ DISK_WARN_PERCENT="${DISK_WARN_PERCENT:-80}"
 DISK_CRITICAL_PERCENT="${DISK_CRITICAL_PERCENT:-90}"
 MEMORY_WARN_PERCENT="${MEMORY_WARN_PERCENT:-80}"
 MEMORY_CRITICAL_PERCENT="${MEMORY_CRITICAL_PERCENT:-90}"
+CHECK_LOGGING="${CHECK_LOGGING:-false}"
+LOGGING_FRONTEND_URL="${LOGGING_FRONTEND_URL:-http://127.0.0.1:5180}"
+LOGGING_GRAFANA_URL="${LOGGING_GRAFANA_URL:-http://127.0.0.1:3300}"
 CHECK_CONTAINERS="${CHECK_CONTAINERS:-true}"
 FRONTEND_PREFIX="${FRONTEND_PREFIX:-frontend-}"
 BACKEND_PREFIX="${BACKEND_PREFIX:-backend-}"
@@ -56,7 +59,7 @@ emit() {
   local message="$2"
   local line
 
-  line="$status $message"
+  line="$status $message timestamp=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
   EMITTED_LINES+=("$line")
   printf '%s\n' "$line"
 
@@ -631,6 +634,32 @@ check_s3_backup() {
 
   emit "OK" "backup_s3 archive=$archive_name age_hours=$age_hours threshold_hours=$S3_BACKUP_MAX_AGE_HOURS size_bytes=$backup_size"
 }
+
+# Probe the entire staging path, including collection and the Grafana datasource.
+check_logging() {
+  local start query url result attempt
+  start="$(date -u +%s%N)"
+  query='{environment="staging",service_name="frontend"} |= "http method=HEAD status=200"'
+  url="${LOGGING_GRAFANA_URL%/}/api/datasources/proxy/uid/clinia/loki/api/v1/query_range"
+  if ! curl -fsS --head --max-time 5 "${LOGGING_FRONTEND_URL%/}/api/health/ready" >/dev/null; then
+    emit CRITICAL "logging reason=frontend_probe_failed"
+    return
+  fi
+  for attempt in {1..10}; do
+    result="$(curl -fsS -G --max-time 3 --data-urlencode "query=$query" \
+      --data-urlencode "start=$start" --data-urlencode 'limit=1' "$url" 2>/dev/null)" || result=""
+    if [[ "$result" == *'"http method=HEAD status=200"'* ]]; then
+      emit OK "logging probe=frontend_to_loki"
+      return
+    fi
+    sleep 2
+  done
+  emit CRITICAL "logging reason=probe_not_found"
+}
+
+if [[ "$CHECK_LOGGING" == "true" ]]; then
+  check_logging
+fi
 
 check_disk "$DISK_PATH" "$DISK_WARN_PERCENT" "$DISK_CRITICAL_PERCENT"
 check_memory "$MEMORY_WARN_PERCENT" "$MEMORY_CRITICAL_PERCENT"
