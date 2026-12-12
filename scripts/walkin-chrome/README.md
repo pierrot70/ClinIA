@@ -46,6 +46,15 @@ d’assurance maladie fictif et les courriels distinguent leurs dossiers.
 
 ## Déploiement de la production
 
+Le 6 décembre 2026, `562816c` reste épinglé en production sur Coolify.
+Les trois commits suivants sur `coolify` modifient uniquement le guide WalkIn.
+
+- `ae0b9b2` consigne le maintien de la session et de la clinique active de Mascouche après actualisation en production.
+- `1ba1b39` consigne le test PC–iPhone avec `reception3` en staging.
+- `105f3c3` consigne le test PC–iPhone avec `receptioncool1` en production.
+
+Aucun déploiement manuel n’est nécessaire pour ces trois commits documentaires.
+
 Les déploiements ClinIA sur Coolify sont manuels. Le 29 novembre 2026, la
 décision est de garder `4cded3ec` épinglé en production. Les deux commits
 suivants sur `coolify` sont uniquement documentaires. Aucun déploiement
