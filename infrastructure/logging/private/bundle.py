@@ -37,6 +37,34 @@ REALM = {
 }
 
 
+def healthcheck(name):
+    """Probe the private endpoints from inside the shared network namespace."""
+    def http_status(port, path):
+        # Alloy and Keycloak include Bash but neither curl nor wget.
+        return ["CMD", "bash", "-ec", (
+            f"exec 3<>/dev/tcp/127.0.0.1/{port}; "
+            f"printf 'GET {path} HTTP/1.0\\r\\nHost: localhost\\r\\nConnection: close\\r\\n\\r\\n' >&3; "
+            "head -n 1 <&3 | grep -Eq '^HTTP/1[.][01] 200 '"
+        )]
+
+    wget = ["wget", "-q", "-T", "3", "-O", "/dev/null"]
+    curl = ["CMD", "curl", "-fsS", "--max-time", "3"]
+    tests = {
+        "docker-reader": ["CMD", *wget, "http://127.0.0.1:9080/targets"],
+        "alloy": http_status(12345, "/-/healthy"),
+        "loki": ["CMD", "/busybox", *wget, "http://127.0.0.1:3100/ready"],
+        "grafana": [*curl, "-o", "/dev/null", "http://127.0.0.1:3000/api/health"],
+        "entree": [*curl, "--cacert", "/tls/site.crt", "--resolve", "grafana-clinia.localhost:8443:127.0.0.1",
+                   "-o", "/dev/null", "https://grafana-clinia.localhost:8443/api/health"],
+        "identite": http_status(8080, "/realms/journaux/.well-known/openid-configuration"),
+        "comptes": ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "keycloak", "-d", "keycloak", "-t", "3"],
+    }
+    grace = {"identite": "180s", "loki": "90s", "grafana": "90s", "entree": "90s"}
+    return {"test": tests[name], "interval": "30s", "timeout": "5s", "retries": 3,
+            "start_period": grace.get(name, "30s")}
+
+
+
 def build(dest, project, local):
     dest.mkdir(exist_ok=True, parents=True)
     base = str(dest.resolve()) if local else REMOTE
@@ -115,8 +143,12 @@ def build(dest, project, local):
     (dest / "loki.yaml").write_text((BASE / "loki.yaml").read_text().replace(
         "  http_listen_port:", "  http_listen_address: 127.0.0.1\n  grpc_listen_address: 127.0.0.1\n  http_listen_port:").replace(
         "  replication_factor:", "  instance_addr: 127.0.0.1\n  replication_factor:"))
+    # Loki is distroless. Supply only the host's static BusyBox executable, read-only.
+    busybox = f"{base}/busybox" if local else "/usr/bin/busybox"
+    services["loki"]["volumes"].append(f"{busybox}:/busybox:ro")
     limits = dict(entree=48, identite=704, comptes=128, grafana=320, loki=320, alloy=180, **{"docker-reader": 64})
     for name, svc in services.items():
+        svc["healthcheck"] = healthcheck(name)
         svc.pop("networks", None)
         svc["restart"] = "unless-stopped"
         svc["mem_limit"] = str(limits[name]) + "m"

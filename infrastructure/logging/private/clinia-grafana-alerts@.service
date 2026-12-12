@@ -1,0 +1,17 @@
+[Unit]
+Description=ClinIA - Surveillance de Grafana privé (%i)
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 -I /opt/clinia/scripts/monitor_grafana.py %i
+LoadCredential=slack:/root/clinia-backup-alert.env
+StateDirectory=clinia-grafana-alerts-%i
+StateDirectoryMode=0700
+UMask=0077
+TimeoutStartSec=45
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+Environment=HOME=/nonexistent

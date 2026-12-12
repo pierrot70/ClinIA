@@ -1,0 +1,10 @@
+[Unit]
+Description=ClinIA - Vérification de Grafana privé toutes les 30 minutes (%i)
+
+[Timer]
+OnBootSec=1min
+OnUnitActiveSec=30min
+AccuracySec=1s
+
+[Install]
+WantedBy=timers.target
