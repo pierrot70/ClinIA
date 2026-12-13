@@ -46,6 +46,11 @@ d’assurance maladie fictif et les courriels distinguent leurs dossiers.
 
 ## Déploiement de la production
 
+Le 13 décembre 2026, ClinIA a été déployé manuellement sur Coolify avec le
+commit `32344c01e138112d92da5fd6b365ef8b03b1458c` (`32344c0`).
+La route `/api/health/ready` a confirmé ce SHA et le statut `ok` avant les
+tests de retard à Mascouche.
+
 Le 6 décembre 2026, `562816c` reste épinglé en production sur Coolify.
 Les trois commits suivants sur `coolify` modifient uniquement le guide WalkIn.
 
@@ -174,6 +179,51 @@ Le lien de l’iPhone ne répondait plus. Sur le PC, l’API locale de staging
 répondait toujours avec le statut `ok` et MongoDB connecté.
 
 ## Historique des validations en production
+
+### 13 décembre 2026 · Patients en retard à Mascouche · `32344c0`
+
+**Tests réussis** dans Chrome sur `clinique-ai.ca` au GMF Clinique Médicale
+Mascouche. Les heures sont celles de Montréal. Pour ces essais, le suffixe
+`d804cc5f` identifie les cinq dossiers fictifs de A à E. Il diffère du SHA
+de la version testée.
+
+**A passe après les patients ponctuels.** Avec le compte médecin `test1`,
+le testeur a cliqué sur « Arrivé en retard » pour A, attendu à 9 h et arrivé
+à 9 h 55. Aucun créneau n’était libre après C. ClinIA a placé A en « Fin de journée »
+sans lui attribuer d’heure. Après actualisation, Chrome affichait
+toujours **B à 11 h, C à 16 h, puis A**. MongoDB a confirmé que les
+rendez-vous de B et C étaient inchangés.
+
+**Dernier patient en retard.** Pour ces deux essais, le testeur a d’abord
+avancé les rendez-vous fictifs de B et C à 9 h 15 et 9 h 30. D, puis E, ont
+successivement occupé le dernier rendez-vous à heure fixe. Après chaque
+signalement, ClinIA a affiché « Dernier patient en retard · Décision du médecin ».
+
+| Patient | Heure prévue | Arrivée | Choix de `test1` | Résultat dans Chrome |
+| --- | --- | --- | --- | --- |
+| D | 9 h 45 | 9 h 57 | Recevoir le patient | « Reçu malgré le retard » après actualisation. Le rendez-vous est maintenu et « Compléter » est disponible. |
+| E | 10 h | 10 h 01 | Patient absent | « Patient absent ». Le rendez-vous est clôturé et aucune action ne reste disponible sur la ligne. |
+
+**E perd sa priorité au moment où le médecin confirme l’absence.** Après
+le signalement du retard, MongoDB montrait encore l’inscription de E
+avec sa date de consentement d’origine. Le rendez-vous masquait E dans les
+rappels. La confirmation de l’absence a supprimé l’inscription. E devra se
+réinscrire pour obtenir une nouvelle place.
+
+Avec le créneau WalkIn temporaire de `test1` à 11 h 30, `receptioncool1`
+a actualisé « Patients à rappeler » à Mascouche. Chrome affichait le créneau
+disponible et « Aucun patient à rappeler dans cette clinique. » **E n’est
+pas revenu dans les rappels.** L’autre inscription de Mascouche restait
+masquée par un rendez-vous planifié. Le créneau de 11 h 30 a
+été retiré après vérification qu’il était toujours libre.
+
+**Nettoyage vérifié dans MongoDB.** La transaction a supprimé les cinq
+dossiers fictifs, leurs cinq rendez-vous et les cinq compteurs de réservation.
+Il ne restait aucune inscription pour A à E. Les empreintes SHA-256 comparées
+avant et après le nettoyage ont confirmé que les **18 audits des essais sont
+intacts** (17 écritures, dont l’ajout et le retrait du créneau, et une
+consultation des rappels). Les 15 suppressions ont chacune produit une
+trace d’audit supplémentaire.
 
 ### 6 décembre 2026 · Session RECEPTION après actualisation dans Chrome · `562816c`
 
