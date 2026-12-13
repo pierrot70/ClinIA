@@ -19,6 +19,8 @@ export type ApiErrorCode =
     | "PATIENT_ARCHIVED"      // Dossier retiré des opérations actives
     | "RECEIVING_PHYSICIAN_UNAVAILABLE" // Médecin sans compte ClinIA actif
     | "RECEPTION_REPLAN_REQUIRED"
+    | "WALK_IN_ALREADY_BOOKED"
+    | "CALLBACK_IN_PROGRESS"
     | "SECURITY_INCIDENT_BLOCKING" // Acknowledgment explicite obligatoire
     | "TOKEN_REVOKED"         // Session invalidée par le backend
     | "ACCOUNT_TEMPORARILY_RESTRICTED" // Restriction temporaire sur routes sensibles

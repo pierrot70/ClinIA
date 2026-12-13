@@ -1,4 +1,5 @@
 import mongoose from "mongoose";
+import { createHash } from "node:crypto";
 import { issueReceptionBookingProof, consumeReceptionBookingProof, validateReceptionBookingProof } from "./receptionBookingProof.js";
 
 import { AdminUser } from "../models/AdminUser.js";
@@ -6,7 +7,7 @@ import { Patient } from "../models/Patient.js";
 import { Specialist } from "../models/Specialist.js";
 import { Appointment } from "../models/Appointment.js";
 import { Clinique } from "../models/Clinique.js";
-import { pendingBookingLookup, closeBookedWaitlistEntries } from "./walkInWaitlistBooking.js";
+import { hasOtherClinicBooking, pendingBookingLookup, closeBookedWaitlistEntries } from "./walkInWaitlistBooking.js";
 import { WalkInWaitlistEntry } from "../models/WalkInWaitlistEntry.js";
 import { orderedWalkInClinics, WALK_IN_RADIUS_KM, WALK_IN_TOLERANCE_KM, WALK_IN_MAX_DISTANCE_KM, WALK_IN_EXTENDED_MAX_DISTANCE_KM, WALK_IN_SPECIALTY_PRIORITY } from "./receptionWalkInRouting.js";
 import { IPS_SPECIALTY, URGENTOLOGIST_SPECIALTY, URGENTOLOGIST_DAILY_LIMIT, isUrgentologist } from "../domain/specialties.js";
@@ -49,6 +50,15 @@ function validateReplacement(pending, replacementId) {
         throw replacementConflict();
     }
     return pending[0];
+}
+
+// Keep lookup and replacement IDs local. Only a yes/no conflict crosses clinics.
+async function checkWalkInPlan(patientId, clinicId, today, replacementId, session = null) {
+    const previous = validateReplacement(await pendingAppointments(patientId, clinicId, today, session), replacementId);
+    if (await hasOtherClinicBooking(patientId, clinicId, today, session)) {
+        throw { code: "WALK_IN_ALREADY_BOOKED", message: "Ce patient a déjà une réservation WalkIn. Aucune nouvelle réservation n’a été faite." };
+    }
+    return previous;
 }
 
 function invalidInput(message) {
@@ -130,10 +140,72 @@ export async function listWalkInFamilyMedicineOptions({
     }
     const today = currentSchedulingDay(now);
     const previous = patientId
-        ? validateReplacement(await pendingAppointments(patientId, clinicId, today), replaceAppointmentId)
+        ? await checkWalkInPlan(patientId, clinicId, today, replaceAppointmentId)
         : null;
     if (!patientId && replaceAppointmentId) throw invalidInput("Patient requis pour replanifier.");
     return searchWalkInOptions({ clinicId, patientId, previous, now, compareEarlier: compareEarlier === true, extendedSearchAccepted });
+}
+
+const CALLBACK_DURATION_MS = 15 * 60 * 1000;
+
+function callbackOwner(authUser) {
+    // Separate sessions of the same account must not both take the call.
+    return createHash("sha256").update(JSON.stringify([authUser.userId, authUser.sessionId])).digest("hex");
+}
+
+export async function changeCallbackClaim({ clinicId, entryId, action, authUser, ip }) {
+    if (authUser?.role !== "RECEPTION" || !authUser.sessionId) {
+        throw { code: "FORBIDDEN", message: "Session de réception requise." };
+    }
+    if (!["start", "release"].includes(action) ||
+        ![clinicId, entryId].every(id => typeof id === "string" && /^[a-f\d]{24}$/i.test(id))) {
+        throw invalidInput("Demande de rappel invalide.");
+    }
+    const changed = { code: "WAITLIST_ENTRY_CHANGED", message: "Actualisez la liste des rappels." };
+    const owner = callbackOwner(authUser);
+    const session = await mongoose.startSession();
+    try {
+        return await session.withTransaction(async () => {
+            await assertReceptionClinicAccess(clinicId, authUser, session);
+            const entry = await WalkInWaitlistEntry.findOne({ _id: entryId, clinic: clinicId,
+                consentedAt: { $type: "date" } }, { patient: 1 }).session(session).lean();
+            if (!entry) throw changed;
+            // Both clinic entries share this patient. Serialize with bookings and withdrawals too.
+            const lock = await Patient.updateOne({ _id: entry.patient, archivedAt: null },
+                { $inc: { __v: 1 } }, { session, timestamps: false });
+            if (!lock.matchedCount) throw changed;
+            const now = new Date();
+            if (action === "start") {
+                const busy = await WalkInWaitlistEntry.exists({ patient: entry.patient,
+                    "callbackClaim.expiresAt": { $gt: now } }).session(session);
+                if (busy) throw { code: "CALLBACK_IN_PROGRESS", message: "Un rappel est déjà en cours pour ce patient." };
+                const [eligible] = await WalkInWaitlistEntry.aggregate([
+                    { $match: { _id: entry._id } }, pendingBookingLookup(Appointment.collection.name),
+                    { $match: { "scheduled.0": { $exists: false } } }, { $project: { _id: 1 } },
+                ]).session(session);
+                if (!eligible) throw changed;
+                const slots = await searchWalkInOptions({ clinicId, now, localOnly: true, session });
+                if (!slots.today.length && !slots.future.length) throw changed;
+                await WalkInWaitlistEntry.updateOne({ _id: entry._id }, { $set: {
+                    callbackClaim: { owner, expiresAt: new Date(now.getTime() + CALLBACK_DURATION_MS) },
+                } }, { session, timestamps: false });
+            } else {
+                const released = await WalkInWaitlistEntry.updateOne({ _id: entry._id, "callbackClaim.owner": owner },
+                    { $unset: { callbackClaim: 1 } }, { session, timestamps: false });
+                if (!released.matchedCount) throw changed;
+            }
+            await recordWriteOperationAuditEvent({
+                collectionName: "walkinwaitlistentries", operation: "UPDATE", outcome: "SUCCESS",
+                actorUserId: authUser.userId, actorUsername: authUser.username, actorRole: authUser.role,
+                ip: ip ?? null, resourceId: entryId, patientId: String(entry.patient), receptionClinicId: clinicId,
+                changedFields: ["callbackClaim"], requestPath: "/api/reception/waitlist/callbacks/" + action,
+                writeConcern: CLINICAL_WRITE_CONCERN, session, throwOnError: true,
+            });
+            return { entryId };
+        }, { writeConcern: CLINICAL_WRITE_CONCERN });
+    } finally {
+        await session.endSession();
+    }
 }
 
 // A local slot triggers a callback list, not an appointment or an outbound message.
@@ -168,8 +240,21 @@ export async function listReceptionWaitlistCallbacks({ clinicId, authUser, ip, n
             ],
         } },
         { $unwind: "$record" },
+        { $lookup: {
+            from: WalkInWaitlistEntry.collection.name, localField: "patient", foreignField: "patient",
+            as: "claims", let: { localEntry: "$_id" },
+            pipeline: [
+                { $match: { "callbackClaim.expiresAt": { $gt: now } } },
+                { $project: { _id: 0, state: { $cond: [{ $and: [
+                    { $eq: ["$_id", "$$localEntry"] }, { $eq: ["$callbackClaim.owner", callbackOwner(authUser)] },
+                ] }, "mine", "busy"] } } },
+                { $limit: 1 },
+            ],
+        } },
+        { $set: { callback: { $first: "$claims.state" } } },
         { $project: { _id: 0, entryId: { $toString: "$_id" }, channel: 1, nom: "$record.nom",
-            prenom: "$record.prenom", contact: { $ifNull: ["$record.contact", null] } } },
+            prenom: "$record.prenom", callback: 1,
+            contact: { $cond: [{ $eq: ["$callback", "busy"] }, null, { $ifNull: ["$record.contact", null] }] } } },
     ]);
     await recordPatientAuditEvent({
         action: "RECEPTION_CALLBACK_LIST_READ", outcome: "SUCCESS", actorUserId: authUser.userId,
@@ -248,7 +333,7 @@ export async function enrollWalkInWaitlist({
             if (patient) await consumeReceptionBookingProof({ bookingProof, authUser, clinicId, patientId, session });
             const now = new Date();
             const previous = patient
-                ? validateReplacement(await pendingAppointments(patientId, clinicId, currentSchedulingDay(now), session), replaceAppointmentId)
+                ? await checkWalkInPlan(patientId, clinicId, currentSchedulingDay(now), replaceAppointmentId, session)
                 : null;
             const availability = await searchWalkInOptions({
                 clinicId, patientId, previous, now, session, extendedSearchAccepted: true,
@@ -763,7 +848,7 @@ export async function createWalkInAppointmentForExistingPatient({
 
             // Recompute inside every retry, after the patient lock and proof.
             const today = currentSchedulingDay();
-            const previous = validateReplacement(await pendingAppointments(patientId, originClinicId, today, session), replaceAppointmentId);
+            const previous = await checkWalkInPlan(patientId, originClinicId, today, replaceAppointmentId, session);
             if (String(originClinicId) !== String(clinicId) && (await pendingAppointments(patientId, clinicId, today, session)).length) throw replacementConflict();
             if (previous && String(previous.specialist) === String(specialistId) && previous.date === date && previous.time === time) throw invalidInput("Choisissez un autre créneau.");
             await assertWalkInDestination({ originClinicId, clinicId, specialistId, patientId, previous, date, time, slotType, selectionMode, extendedSearchAccepted, session, authUser });

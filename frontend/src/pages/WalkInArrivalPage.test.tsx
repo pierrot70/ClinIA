@@ -183,6 +183,14 @@ describe("reception rescheduling", () => {
         expect(screen.queryByText("RAW_SERVER_MESSAGE")).not.toBeInTheDocument();
         expect(screen.queryByRole("button", { name: "Confirm appointment replacement" })).not.toBeInTheDocument();
     });
+    it("clears stale confirmation if another clinic booked the patient first", async () => {
+        api.book.mockResolvedValue({ error: { code: "WALK_IN_ALREADY_BOOKED", message: "RAW_SERVER_MESSAGE" } });
+        render(<Page />); await lookup(); await choose();
+        fireEvent.click(screen.getByRole("button", { name: "Confirm appointment replacement" }));
+        expect(await screen.findByRole("alert")).toHaveTextContent("This patient already has a walk-in appointment");
+        expect(screen.queryByRole("button", { name: "Confirm appointment replacement" })).not.toBeInTheDocument();
+        expect(screen.queryByText("RAW_SERVER_MESSAGE")).not.toBeInTheDocument();
+    });
     it("keeps a failed replacement on the confirmation screen without reporting success", async () => {
         api.book.mockResolvedValue({ error: { code: "RECEPTION_REPLAN_REQUIRED" } });
         render(<Page />); await lookup(); await choose();

@@ -5,6 +5,13 @@ const WalkInWaitlistEntrySchema = new mongoose.Schema({
     patient: { type: mongoose.Schema.Types.ObjectId, ref: "Patient", required: true, index: true },
     channel: { type: String, enum: ["sms", "email", "phone"], required: true },
     consentedAt: { type: Date, required: true },
+    callbackClaim: {
+        type: new mongoose.Schema({
+            owner: { type: String, required: true },
+            expiresAt: { type: Date, required: true },
+        }, { _id: false }),
+        select: false,
+    },
     enrolledBy: { type: mongoose.Schema.Types.ObjectId, ref: "AdminUser", required: true },
 }, { timestamps: true, collection: "walkinwaitlistentries" });
 

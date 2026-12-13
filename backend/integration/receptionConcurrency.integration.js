@@ -222,6 +222,80 @@ describe("2. Same patient, different slots", () => {
         expect(replay.error.code).toBe("RECEPTION_LOOKUP_REQUIRED");
         expect(await Appointment.countDocuments({ patient: patientId, status: "scheduled" })).toBe(1);
     });
+    it("serializes callbacks across clinics, protects contact and frees the claim on booking", async () => {
+        const patientId = await seedKnownPatient();
+        await Patient.updateOne({ _id: patientId }, { courriel: "callback@example.invalid" });
+        await AdminUser.updateOne({ _id: receptionUsers[1]._id }, { assignedClinics: [otherClinic] });
+        await Specialist.updateOne({ _id: doctors[1] }, { $set: {
+            clinique_associer: otherClinic, "practiceLocations.0.clinique": otherClinic,
+        } });
+        const clinics = [clinic, otherClinic];
+        const entries = await WalkInWaitlistEntry.create(clinics.map((location, i) => ({
+            clinic: location, patient: patientId, consentedAt: new Date(), channel: "email", enrolledBy: receptionUsers[i]._id,
+        })));
+        const path = "/api/reception/waitlist/callbacks";
+        const call = (i, action, gate, actor = i) => request(path + "/" + action, {
+            body: { clinic: clinics[i], entryId: String(entries[i]._id) }, token: tokens[actor], gate,
+        });
+        const read = async i => (await request(path + "?clinicId=" + clinics[i], { token: tokens[i] })).data.patients[0];
+        expect((await call(0, "start", undefined, 1)).status).toBe(403);
+        const results = await race(gate => call(0, "start", gate), gate => call(1, "start", gate));
+        expect(results.map(r => r.status).sort()).toEqual([200, 409]);
+        const winner = results.findIndex(r => r.status === 200);
+        const loser = 1 - winner;
+        expect(results[loser].error.code).toBe("CALLBACK_IN_PROGRESS");
+        expect(await read(winner)).toMatchObject({ callback: "mine", contact: "callback@example.invalid" });
+        const busy = await read(loser);
+        expect(busy).toMatchObject({ callback: "busy", contact: null });
+        expect(JSON.stringify(busy)).not.toContain(String(entries[winner]._id));
+        expect((await call(loser, "release")).status).toBe(409);
+        expect((await call(winner, "release")).status).toBe(200);
+        expect(await read(loser)).not.toHaveProperty("callback");
+        expect((await call(loser, "start")).status).toBe(200);
+        await WalkInWaitlistEntry.updateOne({ _id: entries[loser]._id }, { "callbackClaim.expiresAt": new Date(0) });
+        expect((await call(0, "start")).status).toBe(200);
+        expect((await book({ clinic, patientId, specialist: doctors[0], date: day, time: times[1], slotType: "walk_in" })).status).toBe(201);
+        expect(await WalkInWaitlistEntry.countDocuments({ patient: patientId, callbackClaim: { $exists: true } })).toBe(0);
+        expect((await call(1, "start")).status).toBe(409);
+        expect(await WriteOperationAuditLog.countDocuments({ patientId, collectionName: "walkinwaitlistentries", operation: "UPDATE", outcome: "SUCCESS" })).toBe(4);
+    });
+
+    it("allows only one WalkIn across clinics at different times even with two valid proofs", async () => {
+        const patientId = await seedKnownPatient();
+        await AdminUser.updateOne({ _id: receptionUsers[1]._id }, { assignedClinics: [otherClinic] });
+        await Specialist.updateOne({ _id: doctors[1] }, { $set: {
+            clinique_associer: otherClinic, "practiceLocations.0.clinique": otherClinic,
+        } });
+        const clinics = [clinic, otherClinic];
+        const lookup = i => request(`/api/reception/patient-lookup?clinic=${clinics[i]}&ramq=${patient(1).num_assurance_maladie}`, { token: tokens[i] });
+        const bodies = await Promise.all(clinics.map(async (location, i) => ({
+            clinic: location, patientId, specialist: doctors[i], date: day, time: times[i + 1],
+            slotType: "walk_in", bookingProof: (await lookup(i)).data.bookingProof,
+        })));
+        const results = await race(gate => book(bodies[0], 0, gate), gate => book(bodies[1], 1, gate));
+        expect(results.map(r => r.status).sort()).toEqual([201, 409]);
+        const loser = results.findIndex(r => r.status === 409);
+        const conflict = { status: 409, error: { code: "WALK_IN_ALREADY_BOOKED", retryable: false } };
+        expect(results[loser]).toMatchObject(conflict);
+        const active = await Appointment.find({ patient: patientId, status: "scheduled" });
+        expect(active).toHaveLength(1);
+        expect(String(active[0].clinique)).toBe(clinics[1 - loser]);
+        expect(active[0].time).toBe(bodies[1 - loser].time);
+        expect(JSON.stringify(results[loser])).not.toContain(String(active[0]._id));
+        expect(JSON.stringify(results[loser])).not.toContain(clinics[1 - loser]);
+        expect(await book(bodies[loser], loser)).toMatchObject(conflict);
+        const fresh = await lookup(loser);
+        expect(fresh.data.existingAppointments).toEqual([]);
+        const options = () => request(`/api/reception/walk-in-options?clinic=${clinics[loser]}&patient=${patientId}`,
+            { token: tokens[loser], bookingProof: fresh.data.bookingProof });
+        expect(await options()).toMatchObject(conflict);
+        // Pre-migration bookings without a marker are covered by their original reception receipt.
+        await Appointment.updateOne({ _id: active[0]._id }, { $unset: { receptionBooking: 1 } });
+        expect(await options()).toMatchObject(conflict);
+        await Appointment.updateOne({ _id: active[0]._id }, { status: "cancelled" });
+        expect((await options()).status).toBe(200);
+    });
+
     it("rejects duplicate simultaneous creation of the same new patient with a controlled conflict", async () => {
         const results = await race(
             gate => book(payload(1, doctors[0], times[0]), 0, gate),

@@ -37,7 +37,13 @@ export function withdrawWalkInWaitlist(withdrawal: Withdrawal) {
     return postWaitlist<{ _id: string; bookingProof: string }>("/api/reception/walk-in-waitlist/withdraw", withdrawal);
 }
 
-async function postWaitlist<T>(url: string, payload: Enrollment | Withdrawal): Promise<ApiResponse<T>> {
+interface CallbackChange { clinic: string; entryId: string }
+
+export function changeCallback(clinic: string, entryId: string, action: "start" | "release") {
+    return postWaitlist<{ entryId: string }>(`/api/reception/waitlist/callbacks/${action}`, { clinic, entryId });
+}
+
+async function postWaitlist<T>(url: string, payload: Enrollment | Withdrawal | CallbackChange): Promise<ApiResponse<T>> {
     return withSecurityIncidentGuard((async () => {
         try {
             const response = await authFetch(url, {
@@ -58,6 +64,7 @@ export interface WalkInCallbacks {
         nom: string;
         channel: WalkInContactChannel;
         contact: string | null;
+        callback?: "mine" | "busy";
     }[];
 }
 

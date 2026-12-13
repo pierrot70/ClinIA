@@ -1,4 +1,4 @@
-import { waitlistIdsAtBooking, originalWaitlistIds, closeBookedWaitlistEntries } from "./walkInWaitlistBooking.js";
+import { isReceptionBooking, waitlistIdsAtBooking, originalWaitlistIds, closeBookedWaitlistEntries } from "./walkInWaitlistBooking.js";
 import { Appointment } from "../models/Appointment.js";
 import { AppointmentBookingGuard } from "../models/AppointmentBookingGuard.js";
 import { AppointmentCoordinationRequest } from "../models/AppointmentCoordinationRequest.js";
@@ -317,6 +317,7 @@ export async function createAppointment(
     void ignoredSlotType;
     const appointment = new Appointment({
         ...appointmentDto,
+        receptionBooking: Boolean(receptionOriginClinicId),
         waitlistEntryIds: receptionOriginClinicId
             ? await waitlistIdsAtBooking(dto.patient, session) : [],
         patientInsuranceNumber: patient.num_assurance_maladie || undefined,
@@ -617,7 +618,7 @@ export async function rescheduleAppointment(id, schedule, authUser, { session = 
 
     const appointment = await Appointment.findOne({
         _id: id, ...buildOwnerScope(authUser),
-    }, "+waitlistEntryIds", { session });
+    }, "+waitlistEntryIds +receptionBooking", { session });
     if (!appointment) {
         throw { code: "NOT_FOUND", message: "Rendez-vous introuvable." };
     }
@@ -676,6 +677,7 @@ export async function rescheduleAppointment(id, schedule, authUser, { session = 
     });
 
     replacement.ownerUserId = appointment.ownerUserId || authUser.userId;
+    replacement.receptionBooking = await isReceptionBooking(appointment, session);
     replacement.waitlistEntryIds = await originalWaitlistIds(appointment, session);
     replacement.rescheduledFrom = appointment._id;
     await replacement.save(getClinicalWriteOptions(session));

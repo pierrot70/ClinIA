@@ -1,3 +1,4 @@
+import { Appointment } from "../models/Appointment.js";
 import { WalkInWaitlistEntry } from "../models/WalkInWaitlistEntry.js";
 import { WriteOperationAuditLog } from "../models/WriteOperationAuditLog.js";
 import { recordWriteOperationAuditEvent } from "../audit/writeOperationAudit.js";
@@ -8,8 +9,32 @@ const receptionBookingReceipt = {
     actorRole: "RECEPTION", receptionClinicId: { $ne: null },
 };
 
+// New bookings carry the source even when there was no waitlist. Older ones
+// can be identified by their saved entries or the transactional CREATE receipt.
+export async function isReceptionBooking(appointment, session) {
+    if (appointment.receptionBooking != null) return appointment.receptionBooking;
+    if (appointment.waitlistEntryIds?.length) return true;
+    return Boolean(await WriteOperationAuditLog.exists({ ...receptionBookingReceipt,
+        patientId: String(appointment.patient), resourceId: String(appointment._id) }).session(session));
+}
+
+export async function hasOtherClinicBooking(patientId, clinicId, today, session) {
+    const candidates = await Appointment.find({
+        patient: patientId, clinique: { $ne: clinicId }, status: "scheduled",
+        date: { $gte: today }, attendanceResolution: null, receptionBooking: { $ne: false },
+    }, { _id: 1, patient: 1, receptionBooking: 1, waitlistEntryIds: 1 }).session(session).lean();
+    for (const candidate of candidates) {
+        if (await isReceptionBooking(candidate, session)) return true;
+    }
+    return false;
+}
+
 export async function waitlistIdsAtBooking(patient, session) {
     const rows = await WalkInWaitlistEntry.find({ patient }, { _id: 1 }).session(session).lean();
+    if (rows.length) {
+        await WalkInWaitlistEntry.updateMany({ patient, callbackClaim: { $exists: true } },
+            { $unset: { callbackClaim: 1 } }, { session, timestamps: false });
+    }
     return rows.map(row => row._id);
 }
 

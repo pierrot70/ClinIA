@@ -25,9 +25,9 @@ describe("validation report contract", () => {
         expect(() => buildRevision("44507d0")).toThrow();
     });
     it.each([9, 13, 14, 15, 16, 17, 18, 19])("requires the full walk-in suite including all four late arrival cases when older evidence contains %i cases", legacyCount => {
-        expect(EXPECTED).toEqual([20, 1, 2, 1, 4, 8, 3]);
+        expect(EXPECTED).toEqual([20, 1, 4, 1, 4, 8, 3]);
         const current = fixture();
-        expect(current.cases).toHaveLength(39);
+        expect(current.cases).toHaveLength(41);
         const legacy = { ...current, cases: current.cases.filter(c => c.point !== 0 || c.index <= legacyCount) };
         expect(summary(legacy, legacy.commit)).toMatchObject({ passed: false, correspondence: "match" });
         expect(summary(current, current.commit)).toMatchObject({ passed: true, correspondence: "match" });
@@ -46,7 +46,7 @@ describe("validation report contract", () => {
         r[field] = { cleanup: false, exitCode: 1, unhandledErrors: 1, cases: [] }[field];
         expect(summary(r, r.commit).passed).toBe(false);
     });
-    it.each([0, 6])("rejects partial or surplus evidence for expanded point %s", point => {
+    it.each([0, 2, 6])("rejects partial or surplus evidence for expanded point %s", point => {
         const missing = fixture();
         missing.cases = missing.cases.filter(c => c.point !== point || c.index !== EXPECTED[point]);
         expect(summary(missing, missing.commit).passed).toBe(false);
@@ -68,7 +68,7 @@ describe("validation report contract", () => {
         const bundle = JSON.parse(evidenceBundle(r));
         for (const entry of Object.values(bundle.files)) expect(sha256(Buffer.from(entry.content, "base64"))).toBe(entry.sha256);
         expect(Buffer.from(bundle.files["report.json"].content, "base64")).toEqual(reportBytes(r));
-        expect(Buffer.from(bundle.files["results.junit.xml"].content, "base64").toString()).toContain('tests="39"');
+        expect(Buffer.from(bundle.files["results.junit.xml"].content, "base64").toString()).toContain('tests="41"');
     });
     it("reads only schema-valid regular archives, excluding symlinks and mismatched identifiers", async () => {
         dir = await mkdtemp(path.join(tmpdir(), "clinia-report-test-")); vi.stubEnv("CLINIA_VALIDATION_REPORT_DIR", dir);

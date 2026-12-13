@@ -2,6 +2,7 @@ import express from "express";
 import { AdminUser } from "../models/AdminUser.js";
 import { Clinique } from "../models/Clinique.js";
 import {
+    changeCallbackClaim,
     createWalkInPatientAndAppointment,
     createWalkInAppointmentForExistingPatient,
     findReceptionPatientByRamq,
@@ -84,7 +85,7 @@ router.get("/walk-in-options", async (req, res) => {
             meta: { source: "real", model: "computed" },
         });
     } catch (err) {
-        if (err.code === "RECEPTION_REPLAN_REQUIRED") {
+        if (err.code === "RECEPTION_REPLAN_REQUIRED" || err.code === "WALK_IN_ALREADY_BOOKED") {
             return res.status(409).json({ error: { code: err.code, message: err.message, retryable: false } });
         }
         if (err.code === "RECEPTION_LOOKUP_REQUIRED") return res.status(403).json({ error: { code: err.code, message: err.message, retryable: false } });
@@ -104,8 +105,8 @@ router.get("/walk-in-options", async (req, res) => {
 });
 
 const waitlistErrors = {
-    FORBIDDEN: 403, INVALID_INPUT: 400, WAITLIST_CONSENT_REQUIRED: 400, RECEPTION_LOOKUP_REQUIRED: 403,
-    RECEPTION_REPLAN_REQUIRED: 409, WAITLIST_SEARCH_CHANGED: 409, WAITLIST_ALREADY_ENROLLED: 409, WAITLIST_CONTACT_IN_USE: 409, WAITLIST_CLINIC_LIMIT: 409, WAITLIST_ENTRY_CHANGED: 409,
+    CALLBACK_IN_PROGRESS: 409, FORBIDDEN: 403, INVALID_INPUT: 400, WAITLIST_CONSENT_REQUIRED: 400, RECEPTION_LOOKUP_REQUIRED: 403,
+    RECEPTION_REPLAN_REQUIRED: 409, WALK_IN_ALREADY_BOOKED: 409, WAITLIST_SEARCH_CHANGED: 409, WAITLIST_ALREADY_ENROLLED: 409, WAITLIST_CONTACT_IN_USE: 409, WAITLIST_CLINIC_LIMIT: 409, WAITLIST_ENTRY_CHANGED: 409,
 };
 
 function sendWaitlistError(res, error) {
@@ -115,6 +116,19 @@ function sendWaitlistError(res, error) {
     }
     return res.status(500).json({ error: { code: "PERSISTENCE_FAILED", message: "La liste d’attente est indisponible.", retryable: true } });
 }
+
+router.post("/waitlist/callbacks/:action", async (req, res) => {
+    res.set("Cache-Control", "no-store");
+    try {
+        const data = await changeCallbackClaim({
+            clinicId: req.body?.clinic, entryId: req.body?.entryId, action: req.params.action,
+            authUser: req.auth, ip: getTrustedRequestIp(req),
+        });
+        return res.status(200).json({ data });
+    } catch (error) {
+        return sendWaitlistError(res, error);
+    }
+});
 
 router.get("/waitlist/callbacks", async (req, res) => {
     res.set("Cache-Control", "no-store");
@@ -335,6 +349,7 @@ router.post("/walk-in-bookings", async (req, res) => {
                 "PATIENT_ALREADY_EXISTS",
                 "RECEIVING_PHYSICIAN_UNAVAILABLE",
                 "RECEPTION_REPLAN_REQUIRED",
+                "WALK_IN_ALREADY_BOOKED",
                 "SPECIALIST_ALREADY_BOOKED",
                 "PATIENT_ALREADY_BOOKED",
                 "MAXIMUM_APPOINTMENTS_REACHED",

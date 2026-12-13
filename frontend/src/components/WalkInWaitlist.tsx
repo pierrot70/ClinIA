@@ -128,6 +128,7 @@ export function WalkInWaitlistForm({ locale, context }: {
                 setState("editing");
                 setError(response.error.code === "WAITLIST_ALREADY_ENROLLED" ? text.duplicate
                     : response.error.code === "WAITLIST_CLINIC_LIMIT" ? text.clinicLimit
+                    : response.error.code === "WALK_IN_ALREADY_BOOKED" ? text.alreadyBooked
                     : ["WAITLIST_SEARCH_CHANGED", "RECEPTION_LOOKUP_REQUIRED", "RECEPTION_REPLAN_REQUIRED"].includes(response.error.code) ? text.searchChanged
                     : ["INVALID_INPUT", "WAITLIST_CONTACT_IN_USE"].includes(response.error.code) ? text.invalid : text.unavailable);
                 return;

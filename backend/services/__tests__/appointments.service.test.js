@@ -215,7 +215,7 @@ describe("appointments service", () => {
             expect(appointmentSave).not.toHaveBeenCalled();
         });
         it("can replace one of twenty consultations without treating it as consultation 21", async () => {
-            const original = buildAppointment({ specialist, patient, clinique, date: dto.date, time: "11:45", priority: "normal" });
+            const original = buildAppointment({ receptionBooking: false, specialist, patient, clinique, date: dto.date, time: "11:45", priority: "normal" });
             findOne.mockResolvedValue(original);
             countDocuments.mockImplementation(query => ({ session: vi.fn().mockResolvedValue(query._id?.$ne === original._id ? 19 : 20) }));
             const result = await rescheduleAppointment(original._id, { date: dto.date, time: dto.time }, authUser);
@@ -299,13 +299,14 @@ describe("appointments service", () => {
     it.each([null, "507f1f77bcf86cd799439088"])("reschedules an authorized encounter without requiring patient ownership (%s)", async ownerUserId => {
         const patientId = "507f1f77bcf86cd799439012";
         const specialistId = "507f1f77bcf86cd799439021";
-        const appointment = buildAppointment({ patient: patientId, specialist: specialistId, ownerUserId: authUser.userId, priority: "normal" });
+        const appointment = buildAppointment({ receptionBooking: true, patient: patientId, specialist: specialistId, ownerUserId: authUser.userId, priority: "normal" });
         findOne.mockResolvedValue(appointment);
         patientFindOne.mockReturnValue({ lean: vi.fn().mockResolvedValue({ _id: patientId, ownerUserId }) });
         specialistFindById.mockReturnValue({ lean: vi.fn().mockResolvedValue({ disponibilites: [new Date("2099-01-01T12:00:00")] }) });
         find.mockReturnValue({ lean: vi.fn().mockResolvedValue([]) });
         const result = await rescheduleAppointment(appointment._id, { date: "2099-01-01", time: "12:00" }, authUser, { session: transactionSession });
-        expect(findOne).toHaveBeenCalledWith({ _id: appointment._id, ownerUserId: authUser.userId }, "+waitlistEntryIds", { session: transactionSession });
+        expect(findOne).toHaveBeenCalledWith({ _id: appointment._id, ownerUserId: authUser.userId }, "+waitlistEntryIds +receptionBooking", { session: transactionSession });
+        expect(result.appointment.receptionBooking).toBe(true);
         expect(result.appointment.ownerUserId).toBe(authUser.userId);
         expect(result.previousAppointment.status).toBe("rescheduled");
         expect(patientFindOne).toHaveBeenCalledTimes(1);

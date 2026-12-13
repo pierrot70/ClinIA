@@ -384,6 +384,11 @@ export function WalkInArrivalPage() {
         setLoading(false);
 
         if ("error" in response) {
+            if (response.error.code === "WALK_IN_ALREADY_BOOKED") {
+                setNeedsLookup(true);
+                setError(walkInWaitlistLabels(locale).alreadyBooked);
+                return;
+            }
             setNeedsLookup(response.error.code === "RECEPTION_REPLAN_REQUIRED");
             setError(response.error.code === "RECEPTION_REPLAN_REQUIRED" ? replan.conflict : response.error.message);
             return;
@@ -536,6 +541,14 @@ export function WalkInArrivalPage() {
         setLoading(false);
 
         if ("error" in response) {
+            if (response.error.code === "WALK_IN_ALREADY_BOOKED") {
+                setNeedsLookup(true);
+                setSelectedSlot(null);
+                setWalkInAvailability(null);
+                setDetailsReviewed(false);
+                setError(walkInWaitlistLabels(locale).alreadyBooked);
+                return;
+            }
             setNeedsLookup(["PATIENT_ALREADY_EXISTS", "RECEPTION_REPLAN_REQUIRED"].includes(response.error.code));
             if (response.error.code === "RECEPTION_LOOKUP_REQUIRED") {
                 setSelectedSlot(null);

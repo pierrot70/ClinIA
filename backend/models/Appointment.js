@@ -125,6 +125,7 @@ const AppointmentSchema = new mongoose.Schema(
         },
 
         // Snapshot used only to settle the original callback registrations.
+        receptionBooking: { type: Boolean, select: false },
         waitlistEntryIds: { type: [mongoose.Schema.Types.ObjectId], default: undefined, select: false },
 
         /** Métadonnées */
@@ -137,7 +138,7 @@ const AppointmentSchema = new mongoose.Schema(
     },
     {
         timestamps: true,
-        toJSON: { transform(_document, result) { delete result.waitlistEntryIds; return result; } },
+        toJSON: { transform(_document, result) { delete result.waitlistEntryIds; delete result.receptionBooking; return result; } },
     }
 );
 

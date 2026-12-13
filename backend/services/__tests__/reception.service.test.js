@@ -4,6 +4,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const issueReceptionBookingProof = vi.fn();
 const consumeReceptionBookingProof = vi.fn();
 const validateReceptionBookingProof = vi.fn();
+vi.mock("../walkInWaitlistBooking.js", async importOriginal => ({
+    ...await importOriginal(), hasOtherClinicBooking: vi.fn(async () => false),
+}));
 vi.mock("../receptionBookingProof.js", () => ({ issueReceptionBookingProof, consumeReceptionBookingProof, validateReceptionBookingProof }));
 const adminUserFindOne = vi.fn();
 const adminUserFind = vi.fn();
