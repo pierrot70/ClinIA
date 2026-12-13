@@ -11,10 +11,10 @@ import { getLocalUiTranslation } from "../i18n/localUiTranslations";
 import { AppointmentsListPage } from "./AppointmentsList";
 import { installNativeDialogTestSupport } from "../testUtils/nativeDialog";
 
-const api = vi.hoisted(() => ({ list: vi.fn(), update: vi.fn(), clinics: vi.fn(), specialists: vi.fn() }));
+const api = vi.hoisted(() => ({ list: vi.fn(), late: vi.fn(), update: vi.fn(), clinics: vi.fn(), specialists: vi.fn() }));
 vi.mock("../hooks/useAuth", () => ({ useAuth: () => ({ user: { role: "MEDECIN" } }) }));
 vi.mock("../services/appointmentsApi", () => ({
-    fetchAppointmentsPaginated: api.list, updateAppointmentStatus: api.update,
+    recordLateArrival: api.late, fetchAppointmentsPaginated: api.list, updateAppointmentStatus: api.update,
     fetchAvailableSlots: vi.fn(), fetchRescheduleRecommendation: vi.fn(), rescheduleAppointment: vi.fn(),
     requestSpecialistAvailability: vi.fn(), fetchSpecialistAvailabilityRequests: vi.fn(),
     resolveSpecialistAvailabilityRequest: vi.fn(), updateAppointmentSchedule: vi.fn(),
@@ -161,4 +161,36 @@ describe("appointment list specialty translations", () => {
         await waitFor(() => expect(api.list).toHaveBeenLastCalledWith(expect.objectContaining({ specialist: "specialist-1" })));
         expect(api.update).not.toHaveBeenCalled();
     });
+});
+
+it("only offers late arrival after the clinic minute and reloads the reordered appointment", async () => {
+    vi.useFakeTimers();
+    try {
+        vi.setSystemTime(new Date("2026-10-10T14:00:00Z"));
+        await act(async () => { render(<Page locale="fr-CA" />); });
+        expect(screen.queryByRole("button", { name: "Arrivé en retard" })).toBeNull();
+        await act(async () => { await vi.advanceTimersByTimeAsync(60000); });
+        api.late.mockResolvedValue({ data: {}, meta: {} });
+        const result = await api.list.mock.results[0].value;
+        api.list.mockResolvedValue({ data: { ...result.data, data: [{ ...result.data.data[0], time: "16:15",
+            lateArrival: { originalTime: "10:00", arrivedAt: new Date().toISOString(), state: "queued" } }] } });
+        await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Arrivé en retard" })); });
+        expect(api.late).toHaveBeenCalledWith("synthetic-appointment", "arrive");
+        expect(screen.getByText(/Déplacé en fin de journée/)).toBeVisible();
+        expect(screen.queryByRole("button", { name: "Patient absent" })).toBeNull();
+        expect(api.update).not.toHaveBeenCalled();
+    } finally { vi.useRealTimers(); }
+});
+
+it("presents the physician with two explicit choices for the last late patient", async () => {
+    const result = await api.list();
+    api.list.mockResolvedValue({ data: { ...result.data, data: [{ ...result.data.data[0],
+        lateArrival: { originalTime: "10:00", arrivedAt: "2026-10-10T14:15:00Z", state: "decision" } }] } });
+    api.late.mockResolvedValue({ data: {}, meta: {} });
+    render(<Page locale="fr-CA" />);
+    const button = await screen.findByRole("button", { name: "Recevoir le patient" });
+    expect(screen.getByRole("button", { name: "Patient absent" })).toBeVisible();
+    expect(api.update).not.toHaveBeenCalled();
+    fireEvent.click(button);
+    await waitFor(() => expect(api.late).toHaveBeenCalledWith("synthetic-appointment", "receive"));
 });

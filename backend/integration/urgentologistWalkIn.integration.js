@@ -408,3 +408,76 @@ it("limits an urgentologist's WalkIn reschedule to the assigned appointment with
     await expect(getAvailableSlotSchedule(specialist, day, context)).rejects.toMatchObject({ code: "INVALID_INPUT" });
     await chartDenied();
 });
+
+async function lateFixture(times) {
+    const specialist = urgentologists[0];
+    for (const [index, time] of times.entries()) {
+        expect((await book(410 + index, specialist, time)).status).toBe(201);
+    }
+    const rows = await Appointment.find({ specialist }).sort({ time: 1 });
+    const physician = { userId: String(rows[0].ownerUserId), role: "MEDECIN" };
+    const audit = { actorRole: physician.role, actorUserId: physician.userId, actorUsername: "urgentologue_1" };
+    const { recordLateArrival, listAppointmentsPaginated, updateAppointmentStatus, rescheduleAppointment } = await import("../services/appointments.js");
+    const late = (index, action = "arrive", actor = physician) => recordLateArrival(String(rows[index]._id), action, actor, audit);
+    const status = (index, value) => updateAppointmentStatus(String(rows[index]._id), value, physician);
+    const list = async () => (await listAppointmentsPaginated({ todayOnly: true, authUser: physician })).data;
+    const at = time => vi.setSystemTime(new Date(day + "T" + time + ":00-05:00"));
+    return { rows, physician, late, status, list, at, rescheduleAppointment };
+}
+
+it("puts late arrivals after punctual bookings in arrival order and preserves clinic, physician and day", async () => {
+    const { rows, physician, late, status, list, at, rescheduleAppointment } = await lateFixture(["08:00", "08:15", "12:00"]);
+    await expect(late(0)).rejects.toMatchObject({ code: "INVALID_TIME" });
+    at("08:00");
+    await expect(late(0)).rejects.toMatchObject({ code: "INVALID_TIME" });
+    at("08:20");
+    await expect(late(1, "arrive", auth)).rejects.toMatchObject({ code: "FORBIDDEN" });
+    await expect(late(1, "arrive", { ...physician, userId: String(new mongoose.Types.ObjectId()) })).rejects.toMatchObject({ code: "NOT_FOUND" });
+    const { appointment } = await late(1);
+    expect(appointment).toMatchObject({ date: day, time: "12:15", lateArrival: { originalTime: "08:15", state: "queued" } });
+    expect(String(appointment.clinique)).toBe(clinic);
+    expect(String(appointment.specialist)).toBe(String(urgentologists[0]));
+    await expect(late(1)).rejects.toMatchObject({ code: "STATUS_IMMUTABLE" });
+    await expect(status(1, "no_show")).rejects.toMatchObject({ code: "STATUS_IMMUTABLE" });
+    await expect(rescheduleAppointment(String(appointment._id), {}, physician)).rejects.toMatchObject({ code: "STATUS_IMMUTABLE" });
+    at("09:00");
+    await late(0);
+    expect((await list()).map(row => row.time)).toEqual(["12:00", "12:15", "12:30"]);
+    expect(await Appointment.countDocuments({ _id: rows[2]._id, time: "12:00", status: "scheduled" })).toBe(1);
+    expect(await WriteOperationAuditLog.countDocuments({ resourceId: String(appointment._id), changedFields: "lateArrival" })).toBe(1);
+    at("12:05");
+    expect((await late(2)).appointment.lateArrival.state).toBe("decision");
+    await expect(status(2, "completed")).rejects.toMatchObject({ code: "STATUS_IMMUTABLE" });
+    expect((await late(2, "receive")).appointment.lateArrival.state).toBe("received");
+    await expect(status(2, "no_show")).rejects.toMatchObject({ code: "STATUS_IMMUTABLE" });
+    expect((await status(2, "completed")).status).toBe("completed");
+});
+
+it("leaves the last decision to the physician and never automatically records an absence", async () => {
+    const { late, status, at } = await lateFixture(["09:00"]);
+    at("09:15");
+    expect((await late(0)).appointment).toMatchObject({ status: "scheduled", time: "09:00", lateArrival: { state: "decision" } });
+    expect((await status(0, "no_show")).status).toBe("no_show");
+    await expect(late(0, "receive")).rejects.toMatchObject({ code: "STATUS_IMMUTABLE" });
+});
+
+it("orders standby arrivals durably when the final configured slot is occupied", async () => {
+    const { rows, list, late, at, status } = await lateFixture(["08:00", "08:15", "13:45"]);
+    at("09:05");
+    await late(1);
+    await late(0);
+    expect((await list()).map(row => String(row._id))).toEqual([2, 1, 0].map(i => String(rows[i]._id)));
+    expect((await list())[1].lateArrival.state).toBe("standby");
+    await expect(status(0, "completed")).rejects.toMatchObject({ code: "STATUS_IMMUTABLE" });
+    at("13:58");
+    await status(2, "completed");
+    await status(1, "completed");
+    await status(0, "completed");
+});
+
+it("serializes concurrent arrivals without assigning the same free slot twice", async () => {
+    const { list, late, at } = await lateFixture(["08:00", "08:15", "11:00"]);
+    at("09:05");
+    await Promise.all([late(0), late(1)]);
+    expect((await list()).map(row => row.time)).toEqual(["11:00", "11:15", "11:30"]);
+});

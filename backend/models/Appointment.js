@@ -94,6 +94,15 @@ const AppointmentSchema = new mongoose.Schema(
             default: undefined,
         },
 
+        lateArrival: {
+            type: new mongoose.Schema({
+                originalTime: { type: String, required: true },
+                arrivedAt: { type: Date, required: true },
+                state: { type: String, enum: ["queued", "standby", "decision", "received"], required: true },
+                queueOrder: Number,
+            }, { _id: false, strict: "throw" }),
+            default: undefined,
+        },
         attendanceResolution: { type: AttendanceResolutionSchema, default: undefined },
 
         /** Chaînage auditable lorsqu'un rendez-vous est reporté */

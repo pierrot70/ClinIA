@@ -8,6 +8,11 @@ import { authFetch } from "./authService";
 /* ------------------------------------------------------------------ */
 
 export interface Appointment {
+    lateArrival?: {
+        originalTime: string;
+        arrivedAt: string;
+        state: "queued" | "standby" | "decision" | "received";
+    };
     _id: string;
     patient?: string;
     patientName?: string | null;
@@ -156,6 +161,7 @@ export async function fetchAppointmentsPaginated(
         clinique?: string;
         status?: AppointmentStatus;
         patientInsuranceNumber?: string;
+        todayOnly?: boolean;
         sortDirection?: AppointmentSortDirection;
     }
 ): Promise<ApiResponse<PaginatedAppointments>> {
@@ -179,6 +185,7 @@ export async function fetchAppointmentsPaginated(
             params.patientInsuranceNumber
         );
     }
+    if (params.todayOnly) query.set("todayOnly", "true");
     if (params.sortDirection) {
         query.set("sortDirection", params.sortDirection);
     }
@@ -432,6 +439,19 @@ export async function cancelAppointment(
 /* ------------------------------------------------------------------ */
 /* Update appointment status                                           */
 /* ------------------------------------------------------------------ */
+
+export async function recordLateArrival(id: string, action: "arrive" | "receive"): Promise<ApiResponse<Appointment>> {
+    return withSecurityIncidentGuard((async (): Promise<ApiResponse<Appointment>> => {
+        try {
+            const response = await authFetch(`${API_URL}/api/appointments/${id}/late-arrival`, {
+                method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action }),
+            });
+            return (await safeJson(response)) as ApiResponse<Appointment>;
+        } catch {
+            return { error: { code: "INTERNAL_ERROR", message: "Arrivée non enregistrée.", retryable: true } };
+        }
+    })());
+}
 
 export async function updateAppointmentStatus(
     id: string,

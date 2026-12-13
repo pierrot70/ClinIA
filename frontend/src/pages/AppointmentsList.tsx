@@ -13,6 +13,7 @@ import {
     resolveSpecialistAvailabilityRequest,
     type SpecialistAvailabilityRequest,
     updateAppointmentSchedule,
+    recordLateArrival,
     updateAppointmentStatus,
     type Appointment,
     type AppointmentSortDirection,
@@ -197,6 +198,7 @@ export function AppointmentsListPage() {
 
     /* ---------------- Filtres ---------------- */
 
+    const [todayOnly, setTodayOnly] = useState(false);
     const [ramq, setRamq] = useState("");
     const [specialist, setSpecialist] = useState("");
     const [clinique, setClinique] = useState("");
@@ -205,8 +207,8 @@ export function AppointmentsListPage() {
         useState<AppointmentSortDirection>("asc");
 
     const rawFilters = useMemo(
-        () => ({ ramq, specialist, clinique, status, sortDirection }),
-        [ramq, specialist, clinique, status, sortDirection]
+        () => ({ todayOnly, ramq, specialist, clinique, status, sortDirection }),
+        [todayOnly, ramq, specialist, clinique, status, sortDirection]
     );
 
     const filters = useDebounce(rawFilters, 300);
@@ -360,6 +362,7 @@ export function AppointmentsListPage() {
             specialist: filters.specialist || undefined,
             clinique: filters.clinique || undefined,
             status: filters.status || undefined,
+            ...(filters.todayOnly ? { todayOnly: true } : {}),
             sortDirection: filters.sortDirection,
         });
 
@@ -803,7 +806,14 @@ export function AppointmentsListPage() {
                 </section>
             )}
 
-            {/* ---------------- Filtres ---------------- */}
+            <label className="inline-flex items-center gap-2 text-sm font-semibold">
+                <input type="checkbox" checked={todayOnly} onChange={e => {
+                    setPage(1);
+                    setTodayOnly(e.target.checked);
+                    if (e.target.checked) setSortDirection("asc");
+                }} />
+                {localize("todayOnly", "Rendez-vous d’aujourd’hui")}
+            </label>
 
             <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
                 <input
@@ -921,6 +931,10 @@ export function AppointmentsListPage() {
                             const resolvedSpecialist = resolveSpecialist(
                                 a.specialist
                             );
+                            const late = a.lateArrival;
+                            const doctor = user?.role === "MEDECIN";
+                            const canReportLate = doctor && !late && a.date === currentClinicMinute.slice(0, 10)
+                                && a.time < currentClinicMinute.slice(11, 16);
                             const hasStarted = Boolean(a.date && a.time && `${a.date}T${a.time}` <= currentClinicMinute);
                             const canResolve = ["scheduled", "awaiting_confirmation"].includes(a.status);
 
@@ -1100,7 +1114,7 @@ export function AppointmentsListPage() {
                                                     : ""
                                             }
                                         >
-                                            {formatUiTime(a.time, uiLocale)}
+                                            {late?.state === "standby" ? localize("dayEnd", "Fin de journée") : formatUiTime(a.time, uiLocale)}
                                         </span>
                                     )}
                                 </td>
@@ -1112,8 +1126,19 @@ export function AppointmentsListPage() {
                                                 : "inline-flex rounded-full px-2 py-1 text-xs font-medium text-gray-800"
                                         }
                                     >
-                                        {statusLabel(a)}
+                                        {late && canResolve ? ({
+                                            decision: localize("lateDecision", "Dernier patient en retard · Décision du médecin"),
+                                            queued: localize("lateQueued", "Retard · Déplacé en fin de journée"),
+                                            standby: localize("lateWaiting", "Retard · En fin de file, sans créneau libre"),
+                                            received: localize("lateReceived", "Reçu malgré le retard"),
+                                        })[late.state] : statusLabel(a)}
                                     </span>
+                                    {late && <div className="mt-1 text-xs text-slate-700">
+                                        {localize("originalTime", "Heure prévue")} {formatUiTime(late.originalTime, uiLocale)}
+                                        {" · "}{localize("arrivalTime", "Arrivée")} {new Intl.DateTimeFormat(uiLocale, {
+                                            timeZone: "America/Toronto", hour: "2-digit", minute: "2-digit",
+                                        }).format(new Date(late.arrivedAt))}
+                                    </div>}
                                 </td>
                                 <td className="p-2 flex flex-wrap gap-2">
                                     {editingId === a._id ? (
@@ -1144,76 +1169,93 @@ export function AppointmentsListPage() {
                                         </>
                                     ) : canResolve ? (
                                         <>
-                                            <button
-                                                disabled={busyIds[a._id] || !canResolve}
-                                                className="rounded bg-emerald-600 px-2 py-1 text-xs font-semibold text-white hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-45"
-                                                onClick={() =>
-                                                    handleAction(
-                                                        a._id,
-                                                        () =>
-                                                            updateAppointmentStatus(a._id, "completed"),
-                                                        {
-                                                            confirmMessage: appointmentLabels.feedback.confirmCompleted,
-                                                            successMessage: labels.appointmentsList.feedback.completed,
-                                                        }
-                                                    )
-                                                }
-                                            >
-                                                {localize("markCompleted", appointmentLabels.actions.markCompleted)}
-                                            </button>
+                                            {(canReportLate || (doctor && late?.state === "decision")) && (
+                                                <button
+                                                    disabled={busyIds[a._id]}
+                                                    className="rounded border border-indigo-600 bg-indigo-50 px-2 py-1 text-xs font-semibold text-indigo-900 hover:bg-indigo-100 disabled:opacity-45"
+                                                    onClick={() => void handleAction(a._id,
+                                                        () => recordLateArrival(a._id, late ? "receive" : "arrive"),
+                                                        { successMessage: localize("lateSaved", "Arrivée enregistrée") })}
+                                                >
+                                                    {late ? localize("receiveLate", "Recevoir le patient") : localize("arriveLate", "Arrivé en retard")}
+                                                </button>
+                                            )}
+                                            {late?.state !== "decision" && (
+                                                <button
+                                                    disabled={busyIds[a._id] || !canResolve || (late?.state === "queued" && !hasStarted)}
+                                                    className="rounded bg-emerald-600 px-2 py-1 text-xs font-semibold text-white hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-45"
+                                                    onClick={() =>
+                                                        handleAction(
+                                                            a._id,
+                                                            () =>
+                                                                updateAppointmentStatus(a._id, "completed"),
+                                                            {
+                                                                confirmMessage: appointmentLabels.feedback.confirmCompleted,
+                                                                successMessage: labels.appointmentsList.feedback.completed,
+                                                            }
+                                                        )
+                                                    }
+                                                >
+                                                    {localize("markCompleted", appointmentLabels.actions.markCompleted)}
+                                                </button>
+                                            )}
+                                            {(!late || (doctor && late.state === "decision")) && <>
+                                                <button
+                                                    aria-describedby={!hasStarted ? `absence-time-${a._id}` : undefined}
+                                                    disabled={busyIds[a._id] || !canResolve || !hasStarted}
+                                                    className="rounded bg-amber-500 px-2 py-1 text-xs font-semibold text-amber-950 hover:bg-amber-600 disabled:cursor-not-allowed disabled:opacity-45"
+                                                    onClick={() => handleAction(a._id, () => updateAppointmentStatus(a._id, "no_show"), {
+                                                        confirmMessage: appointmentLabels.feedback.confirmNoShow,
+                                                        successMessage: labels.appointmentsList.feedback.noShow,
+                                                    })}
+                                                >
+                                                    {localize("noShow", appointmentLabels.actions.markNoShow)}
+                                                </button>
+                                                {!hasStarted && <small id={`absence-time-${a._id}`} className="text-xs text-slate-600">
+                                                    {localize("noShowTiming", "Absence possible à partir de l’heure du rendez-vous.")}
+                                                </small>}
+                                            </>}
+                                            {late?.state !== "decision" && <>
+                                                <button
+                                                    disabled={busyIds[a._id] || !canResolve}
+                                                    className="rounded border border-red-400 bg-red-50 px-2 py-1 text-xs font-semibold text-red-800 hover:bg-red-100 disabled:cursor-not-allowed disabled:opacity-45"
+                                                    onClick={(event) => setPendingCancellation({
+                                                        appointment: a, reason: "patient", trigger: event.currentTarget,
+                                                    })}
+                                                >
+                                                    {localize("cancelPatient", appointmentLabels.actions.cancelPatient)}
+                                                </button>
 
-                                            <button
-                                                aria-describedby={!hasStarted ? `absence-time-${a._id}` : undefined}
-                                                disabled={busyIds[a._id] || !canResolve || !hasStarted}
-                                                className="rounded bg-amber-500 px-2 py-1 text-xs font-semibold text-amber-950 hover:bg-amber-600 disabled:cursor-not-allowed disabled:opacity-45"
-                                                onClick={() => handleAction(a._id, () => updateAppointmentStatus(a._id, "no_show"), {
-                                                    confirmMessage: appointmentLabels.feedback.confirmNoShow,
-                                                    successMessage: labels.appointmentsList.feedback.noShow,
-                                                })}
-                                            >
-                                                {localize("noShow", appointmentLabels.actions.markNoShow)}
-                                            </button>
-                                            {!hasStarted && <small id={`absence-time-${a._id}`} className="text-xs text-slate-600">
-                                                {localize("noShowTiming", "Absence possible à partir de l’heure du rendez-vous.")}
-                                            </small>}
+                                                <button
+                                                    disabled={busyIds[a._id] || !canResolve}
+                                                    className="rounded bg-red-700 px-2 py-1 text-xs font-semibold text-white hover:bg-red-800 disabled:cursor-not-allowed disabled:opacity-45"
+                                                    onClick={(event) => setPendingCancellation({
+                                                        appointment: a, reason: "clinic_emergency", trigger: event.currentTarget,
+                                                    })}
+                                                >
+                                                    {localize("cancelClinicEmergency", appointmentLabels.actions.cancelClinicEmergency)}
+                                                </button>
 
-                                            <button
-                                                disabled={busyIds[a._id] || !canResolve}
-                                                className="rounded border border-red-400 bg-red-50 px-2 py-1 text-xs font-semibold text-red-800 hover:bg-red-100 disabled:cursor-not-allowed disabled:opacity-45"
-                                                onClick={(event) => setPendingCancellation({
-                                                    appointment: a, reason: "patient", trigger: event.currentTarget,
-                                                })}
-                                            >
-                                                {localize("cancelPatient", appointmentLabels.actions.cancelPatient)}
-                                            </button>
+                                            </>}
+                                            {!late && <>
+                                                <button
+                                                    disabled={busyIds[a._id] || a.status !== "awaiting_confirmation"}
+                                                    className="rounded bg-blue-600 px-2 py-1 text-xs font-semibold text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-45"
+                                                    onClick={() => void startRescheduling(a)}
+                                                >
+                                                    {localize("reschedule", appointmentLabels.actions.reschedule)}
+                                                </button>
 
-                                            <button
-                                                disabled={busyIds[a._id] || !canResolve}
-                                                className="rounded bg-red-700 px-2 py-1 text-xs font-semibold text-white hover:bg-red-800 disabled:cursor-not-allowed disabled:opacity-45"
-                                                onClick={(event) => setPendingCancellation({
-                                                    appointment: a, reason: "clinic_emergency", trigger: event.currentTarget,
-                                                })}
-                                            >
-                                                {localize("cancelClinicEmergency", appointmentLabels.actions.cancelClinicEmergency)}
-                                            </button>
-
-                                            <button
-                                                disabled={busyIds[a._id] || a.status !== "awaiting_confirmation"}
-                                                className="rounded bg-blue-600 px-2 py-1 text-xs font-semibold text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-45"
-                                                onClick={() => void startRescheduling(a)}
-                                            >
-                                                {localize("reschedule", appointmentLabels.actions.reschedule)}
-                                            </button>
-
-                                            <button
-                                                disabled={busyIds[a._id] || a.status !== "scheduled"}
-                                                className="rounded border border-blue-500 bg-white px-2 py-1 text-xs font-semibold text-blue-700 hover:bg-blue-50 disabled:cursor-not-allowed disabled:opacity-45"
-                                                onClick={() =>
-                                                    startEditing(a)
-                                                }
-                                            >
-                                                {localize("modifySchedule", translateUiLabelTree(labels.appointmentsList.edit.modifySchedule, t))}
-                                            </button>
+                                                <button
+                                                    disabled={busyIds[a._id] || a.status !== "scheduled"}
+                                                    className="rounded border border-blue-500 bg-white px-2 py-1 text-xs font-semibold text-blue-700 hover:bg-blue-50 disabled:cursor-not-allowed disabled:opacity-45"
+                                                    onClick={() =>
+                                                        startEditing(a)
+                                                    }
+                                                >
+                                                    {localize("modifySchedule", translateUiLabelTree(labels.appointmentsList.edit.modifySchedule, t))}
+                                                </button>
+                                            </>}
                                         </>
                                     ) : (
                                         <span className="text-xs text-gray-500">—</span>

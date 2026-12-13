@@ -10,6 +10,7 @@ import {
     listManualAppointmentOptions,
     getAppointmentById,
     cancelAppointmentWithWriteVerification,
+    recordLateArrival,
     updateAppointmentStatusWithWriteVerification,
     rescheduleAppointmentWithWriteVerification,
     updateAppointmentScheduleWithWriteVerification,
@@ -391,6 +392,7 @@ router.get("/", async (req, res) => {
     const limit = Math.min(parseInt(req.query.limit) || 10, 50);
 
     const filters = {};
+    if (req.query.todayOnly === "true") filters.todayOnly = true;
 
     if (req.query.sortDirection !== undefined) {
         if (!["asc", "desc"].includes(req.query.sortDirection)) {
@@ -785,6 +787,25 @@ router.delete("/:id", async (req, res) => {
 /* ------------------------------------------------------------------ */
 /* PATCH /api/appointments/:id/status                                  */
 /* ------------------------------------------------------------------ */
+
+router.post("/:id/late-arrival", requireRole("MEDECIN"), async (req, res) => {
+    try {
+        const audit = await buildAppointmentWriteAudit(req, { changedFields: ["lateArrival"] });
+        const { appointment, writeAuditRecorded } = await recordLateArrival(req.params.id, req.body?.action, req.auth, audit);
+        const writeVerification = buildWriteVerificationMeta({
+            writeAuditRecorded, verificationId: audit.verificationId, clientMutationId: audit.clientMutationId,
+        });
+        return res.json({ data: appointment, meta: { source: "real", model: "mongo", writeVerification } });
+    } catch (err) {
+        const status = { NOT_FOUND: 404, FORBIDDEN: 403, INVALID_INPUT: 400, STATUS_IMMUTABLE: 409, INVALID_TIME: 409 }[err.code];
+        if (status) return res.status(status).json({ error: { code: err.code, message: err.message, retryable: false } });
+        if (err.code === 11000) return res.status(409).json({ error: {
+            code: "SLOT_CONFLICT", message: "Créneau déjà réservé. Actualisez la liste.", retryable: true,
+        } });
+        logSafeError("LATE_ARRIVAL_FAILED", err);
+        return res.status(500).json({ error: { code: "PERSISTENCE_FAILED", message: "Arrivée non enregistrée.", retryable: true } });
+    }
+});
 
 router.patch("/:id/status", async (req, res) => {
     const { status, cancellationReason } = req.body;

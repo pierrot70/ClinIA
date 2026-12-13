@@ -64,6 +64,7 @@ const SpecialistSchema = new mongoose.Schema(
         },
         // Links a ClinIA clinician account to this professional directory
         // record. Practice locations remain defined only on this specialist.
+        lateArrivalSequence: { type: Number, select: false },
         accountUserId: {
             type: mongoose.Schema.Types.ObjectId,
             ref: "AdminUser",

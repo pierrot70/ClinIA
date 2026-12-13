@@ -379,7 +379,7 @@ describe("appointments service", () => {
         });
         expect(find).toHaveBeenCalledWith({ ownerUserId: authUser.userId });
         expect(patientFind.mock.results[0].value.select).toHaveBeenCalledWith("_id nom prenom");
-        expect(appointmentQuery.sort).toHaveBeenCalledWith({ date: 1, time: 1 });
+        expect(appointmentQuery.sort).toHaveBeenCalledWith({ date: 1, "lateArrival.queueOrder": 1, time: 1 });
     });
 
     it("allows SUPERADMIN to view appointments and patient display names across owners", async () => {

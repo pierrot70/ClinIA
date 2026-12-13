@@ -444,6 +444,78 @@ export async function cancelAppointment(id, authUser, { session = null } = {}) {
 const ALLOWED_STATUSES = ["scheduled", "cancelled", "completed", "no_show"];
 const CANCELLATION_REASONS = ["patient", "clinic_emergency"];
 
+// Keep the original booking and its waitlist references. A late arrival never
+// changes physician, clinic or day, and never creates a second appointment.
+export async function recordLateArrival(id, action, authUser, audit) {
+    if (authUser?.role !== "MEDECIN" || !authUser.userId) {
+        throw { code: "FORBIDDEN", message: "Action réservée au médecin du rendez-vous." };
+    }
+    if (!mongoose.Types.ObjectId.isValid(id) || !["arrive", "receive"].includes(action)) {
+        throw { code: "INVALID_INPUT", message: "Action ou rendez-vous invalide." };
+    }
+    return runAppointmentWriteTransaction(async session => {
+        const appointment = await Appointment.findOne({ _id: id, ...buildOwnerScope(authUser) }, null, { session });
+        if (!appointment) throw { code: "NOT_FOUND", message: "Rendez-vous introuvable." };
+        const { date, time, specialist, clinique, patient } = appointment;
+        const now = new Date();
+        const invalid = { code: "STATUS_IMMUTABLE", message: "Action indisponible. Actualisez la liste des rendez-vous." };
+        if (appointment.status !== "scheduled" || appointment.attendanceResolution ||
+            (action === "arrive" ? !!appointment.lateArrival : appointment.lateArrival?.state !== "decision")) throw invalid;
+        if (date !== toSchedulingDateKey(now) || time >= toSchedulingTime(now)) {
+            throw { code: "INVALID_TIME", message: "Le retard se signale le jour même, après l’heure prévue." };
+        }
+        // Serialize arrivals across replicas. A retried transaction rereads the tail of the queue.
+        const doctor = await Specialist.findOneAndUpdate(
+            { _id: specialist, accountUserId: authUser.userId },
+            { $inc: { lateArrivalSequence: 1 } },
+            { session, returnDocument: "after", timestamps: false }
+        ).select("+lateArrivalSequence specialite practiceLocations clinique_associer disponibilites walkInDisponibilites").lean();
+        if (!doctor) throw { code: "NOT_FOUND", message: "Rendez-vous introuvable." };
+        if (action === "receive") {
+            appointment.lateArrival.state = "received";
+        } else {
+            const others = await Appointment.find({
+                specialist, date, _id: { $ne: id }, status: { $in: ["scheduled", "completed"] },
+            }, "time lateArrival status", { session }).lean();
+            // A patient moved to the tail does not change who was originally last.
+            const last = !others.some(row => (row.lateArrival?.originalTime ?? row.time) > time);
+            const arrival = { originalTime: time, arrivedAt: now, state: last ? "decision" : "standby" };
+            if (!last) {
+                const location = getPracticeLocations(doctor).find(loc => loc.clinique === String(clinique));
+                const walkIn = isUrgentologist(doctor.specialite) || location?.walkInDisponibilites.some(
+                    slot => toSchedulingDateKey(slot) === date && toSchedulingTime(slot) === time
+                );
+                const waiting = others.some(row => row.status === "scheduled" && row.lateArrival?.state === "standby");
+                if (location && !waiting) {
+                    const tail = others.reduce((end, row) => row.time > end ? row.time : end, time);
+                    const slots = await getAvailableSlots(String(specialist), date, {
+                        patient: String(patient), excludeAppointmentId: String(id), clinique: String(clinique),
+                        slotType: walkIn ? "walk_in" : "regular", now, session,
+                    });
+                    const conflicts = await Appointment.distinct("time", {
+                        date, patient, status: { $in: ["scheduled", "completed"] },
+                    }).session(session);
+                    const next = slots.find(slot => slot > tail && !conflicts.includes(slot));
+                    if (next) {
+                        appointment.time = next;
+                        arrival.state = "queued";
+                    }
+                }
+                // No authorized time after the last visit. Keep a visible, ordered queue
+                // without manufacturing a slot, releasing priority or booking tomorrow.
+                if (arrival.state === "standby") arrival.queueOrder = doctor.lateArrivalSequence;
+            }
+            appointment.lateArrival = arrival;
+        }
+        await appointment.save(getClinicalWriteOptions(session));
+        await recordAppointmentWriteReceipt(appointment, {
+            ...audit, operation: "UPDATE", changedFields: time === appointment.time ? ["lateArrival"] : ["lateArrival", "time"],
+        }, session);
+        return { appointment, writeAuditRecorded: true };
+    });
+}
+
+
 export async function updateAppointmentStatus(id, newStatus, authUser, { session = null, cancellationReason, audit = {} } = {}) {
     if (!mongoose.Types.ObjectId.isValid(id)) {
         throw {
@@ -487,6 +559,19 @@ export async function updateAppointmentStatus(id, newStatus, authUser, { session
         };
     }
 
+    const late = appointment.lateArrival;
+    if (late && ((newStatus === "no_show" && late.state !== "decision") ||
+        (newStatus === "completed" && (late.state === "decision" ||
+            (late.state === "queued" && !isSchedulingDateTimePast(appointment.date, appointment.time)))))) {
+        throw { code: "STATUS_IMMUTABLE", message: "Cette action ne correspond pas à l’arrivée enregistrée." };
+    }
+    if (late?.state === "standby" && newStatus === "completed") {
+        const ahead = await Appointment.exists({
+            specialist: appointment.specialist, date: appointment.date, status: "scheduled", _id: { $ne: id },
+            $or: [{ "lateArrival.queueOrder": { $exists: false } }, { "lateArrival.queueOrder": { $lt: late.queueOrder } }],
+        }).session(session);
+        if (ahead) throw { code: "STATUS_IMMUTABLE", message: "Des patients précèdent encore ce patient." };
+    }
     // Stored appointment times are clinic wall times, including for remote users.
     if (newStatus === "no_show" && !isSchedulingDateTimePast(appointment.date, appointment.time)) {
         throw { code: "NO_SHOW_TOO_EARLY", message: "L’absence peut être enregistrée à partir de l’heure du rendez-vous." };
@@ -536,7 +621,7 @@ export async function rescheduleAppointment(id, schedule, authUser, { session = 
     if (!appointment) {
         throw { code: "NOT_FOUND", message: "Rendez-vous introuvable." };
     }
-    if (appointment.status !== "scheduled") {
+    if (appointment.status !== "scheduled" || appointment.lateArrival) {
         throw {
             code: "STATUS_IMMUTABLE",
             message: "Seul un rendez-vous planifié peut être reporté.",
@@ -645,7 +730,7 @@ export async function updateAppointmentSchedule(id, { date, time, clinique }, au
         };
     }
 
-    if (appointment.status !== "scheduled") {
+    if (appointment.status !== "scheduled" || appointment.lateArrival) {
         throw {
             code: "STATUS_IMMUTABLE",
             message:
@@ -1243,7 +1328,7 @@ export async function findNearestAvailableAppointment(
 export async function findNextAvailableRescheduleSlot(id, authUser) {
     const appointment = await getAppointmentById(id, authUser);
 
-    if (appointment.status !== "scheduled") {
+    if (appointment.status !== "scheduled" || appointment.lateArrival) {
         throw {
             code: "STATUS_IMMUTABLE",
             message: "Seul un rendez-vous planifié peut être reporté.",
@@ -1637,6 +1722,7 @@ async function calculateSlotSchedule(
 }
 
 export async function listAppointmentsPaginated({
+                                                    todayOnly = false,
                                                     page = 1,
                                                     limit = 20,
                                                     specialist,
@@ -1649,6 +1735,7 @@ export async function listAppointmentsPaginated({
 }) {
     const query = buildAppointmentListReadScope(authUser);
 
+    if (todayOnly) query.date = toSchedulingDateKey(new Date());
     if (specialist) query.specialist = specialist;
     if (clinique) query.clinique = clinique;
     if (status === "awaiting_confirmation") {
@@ -1672,7 +1759,7 @@ export async function listAppointmentsPaginated({
 
     const [data, total] = await Promise.all([
         Appointment.find(query)
-            .sort({ date: sortOrder, time: sortOrder })
+            .sort({ date: sortOrder, "lateArrival.queueOrder": sortOrder, time: sortOrder })
             .skip(skip)
             .limit(limit)
             .lean(),
