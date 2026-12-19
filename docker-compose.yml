@@ -83,6 +83,8 @@ services:
       CLINIA_VALIDATION_REPORT_DIR: /var/lib/clinia/validation-reports
       MONGO_URI: "${MONGO_URI}"
       JWT_SECRET: "${JWT_SECRET}"
+      CONSULTATION_GOOGLE_CREDENTIALS_FILE: /run/clinia-consultation/consultation.json
+      CONSULTATION_SHEET_ID: "1V18GbSSGftVyXtcqeGeo0Fj8cztP5vZjTbh8umH5MGc"
       OPENAI_API_KEY: "${OPENAI_API_KEY}"
       OPENAI_MODEL: gpt-4.1-mini
       CLINIA_MOCK_AI: "false"
@@ -104,6 +106,7 @@ services:
       MONGO_BACKUP_RETENTION_DAYS: "7"
     volumes:
       - /var/backups/clinia/mongo:/var/backups/clinia/mongo:ro
+      - /var/lib/clinia/consultation:/run/clinia-consultation:ro
       - /var/lib/clinia/validation-reports:/var/lib/clinia/validation-reports:ro
       - /var/backups/clinia/mongo-keep:/var/backups/clinia/mongo-keep:rw
     expose:

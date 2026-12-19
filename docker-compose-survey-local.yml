@@ -1,0 +1,15 @@
+# Overlay for docker-compose-mongo-rs-local.yml
+x-survey: &survey
+  environment:
+    CONSULTATION_SHEET_ID: "${CONSULTATION_SHEET_ID:?Set the private dashboard spreadsheet ID}"
+    CONSULTATION_GOOGLE_CREDENTIALS_FILE: /run/secrets/consultation
+  secrets:
+    - consultation
+
+services:
+  backend: *survey
+  backend-replica: *survey
+
+secrets:
+  consultation:
+    file: ${HOME}/.config/clinia-staging/consultation.json

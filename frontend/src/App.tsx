@@ -32,6 +32,7 @@ import { PatientsPage } from "./pages/PatientsPage";
 import { ConsultationsPage } from "./pages/ConsultationsPage";
 import { ClinicalCareAccessPage } from "./pages/ClinicalCareAccessPage";
 import { PatientCareTransferPage } from "./pages/PatientCareTransferPage";
+import { SurveyPage } from "./pages/SurveyPage";
 import { PatientAuditLogsPage } from "./pages/PatientAuditLogsPage";
 import { OpenAILogsPage } from "./pages/OpenAILogsPage";
 import { DbStatusPage } from "./pages/DbStatusPage";
@@ -469,6 +470,14 @@ const App: React.FC = () => {
                         element={
                             <ProtectedRoute allowedRoles={[...ADMIN_ROLES]}>
                                 <CoordinationRequestsPage />
+                            </ProtectedRoute>
+                        }
+                    />
+                    <Route
+                        path="/admin/consultation"
+                        element={
+                            <ProtectedRoute allowedRoles={[...ADMIN_ROLES]}>
+                                <SurveyPage />
                             </ProtectedRoute>
                         }
                     />

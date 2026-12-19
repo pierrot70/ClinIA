@@ -13,6 +13,7 @@ import authRouter from "../routes/auth.js";
 import translationRouter from "../routes/translation.js";
 import mocksRouter from "../routes/mocks.js";
 import healthRouter from "../routes/health.js";
+import surveyRouter from "../routes/survey.js";
 import dbStatusRouter from "../routes/dbStatus.js";
 import writeOperationAuditsRouter from "../routes/writeOperationAudits.js";
 import coordinationRequestsRouter from "../routes/coordinationRequests.js";
@@ -137,6 +138,13 @@ export function registerRoutes(app, deps) {
         openAILogsExportMassDownloadDetector,
         loi25DataLeakGuard,
         openaiLogsRouter
+    );
+    app.use(
+        "/api/admin/survey",
+        verifyJWT,
+        requireRole(AUTH_ROLES.ADMIN, AUTH_ROLES.SUPERADMIN),
+        loi25DataLeakGuard,
+        surveyRouter
     );
     app.use(
         "/api/db-status",

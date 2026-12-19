@@ -74,6 +74,21 @@ describe("registerRoutes", () => {
         expect(next).toHaveBeenCalledOnce();
     });
 
+    it.each(["ADMIN", "SUPERADMIN", "USER", "MEDECIN", "IPS", "RECEPTION", "UNKNOWN", null])("checks survey access for %s", role => {
+        const app = { use: vi.fn() };
+        registerRoutes(app, {});
+        const [, auth, guard] = app.use.mock.calls.find(([path]) => path === "/api/admin/survey");
+        expect(auth).toBe(verifyJWT);
+        const next = vi.fn();
+        const res = { status: vi.fn().mockReturnThis(), json: vi.fn() };
+        guard({ auth: { role } }, res, next);
+        if (["ADMIN", "SUPERADMIN"].includes(role)) expect(next).toHaveBeenCalledOnce();
+        else {
+            expect(next).not.toHaveBeenCalled();
+            expect(res.status).toHaveBeenCalledWith(role ? 403 : 401);
+        }
+    });
+
     it("requires full session validation for every db-status endpoint", () => {
         const app = { use: vi.fn() };
 

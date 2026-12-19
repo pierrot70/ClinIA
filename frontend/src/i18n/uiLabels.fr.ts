@@ -1,4 +1,23 @@
 export const UI_LABELS_FR = {
+    survey: {
+        title: "ClinIA — Consultation", subject: "Gestion des retards aux rendez-vous",
+        brand: "Clin", suffix: "IA", module: "Consultation", kicker: "Tableau de bord · Questionnaire",
+        trials: "Données d’essai", single: "réponse", copy: "Copie de Google Sheets · Synchronisation automatique inactive",
+        exclude: "Exclure les essais", excluded: "Essais exclus dans Google Sheets",
+        included: "{count} essais inclus", count: "Nombre", percent: "Pourcentages",
+        total: "réponses", updated: "Dernière lecture", loading: "Lecture des résultats…",
+        unavailable: "Résultats indisponibles. Nouvelle tentative dans une minute.",
+        setup: "La connexion à Google Sheets reste à configurer.",
+        empty: "Aucune réponse hors essai.", multiple: "Choix multiples", choices: "choix pour",
+        questions: [
+            { category: "Seuil de retard", title: "À partir de quel moment considérez-vous qu’un patient est en retard ?",
+              options: ["Dès que l’heure prévue est dépassée", "Après 5 minutes", "Après 10 minutes", "Après 15 minutes ou plus", "Quand le médecin est prêt", "Selon les circonstances"] },
+            { category: "Prise de décision", title: "Qui décide si un patient en retard sera reçu ?",
+              options: ["Le médecin", "La réceptionniste", "Les deux conjointement", "Une procédure préétablie", "Selon les circonstances"] },
+            { category: "Communication", title: "Comment la réception informe-t-elle le médecin de l’arrivée tardive d’un patient ?",
+              options: ["Dossier médical électronique (DME)", "Messagerie interne", "Téléphone ou interphone", "En personne", "Le médecin le constate lui-même", "Autre moyen"] },
+        ],
+    },
     availabilityReminder: {
         title: "Rappel de disponibilités",
         body: "Créneaux disponibles : {count}.",
@@ -585,6 +604,7 @@ export const UI_LABELS_FR = {
             openaiAudits: "Audits OpenAI",
             dbAudits: "Audits BD",
             myWriteReceipts: "Mes reçus",
+            survey: "Consultation",
             dbStatus: "État BD",
             users: "Utilisateurs",
             logout: "Déconnexion",

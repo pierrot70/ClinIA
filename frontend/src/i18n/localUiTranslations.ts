@@ -1,3 +1,4 @@
+import { surveyEnglish } from "./surveyTranslations";
 import { clinicalCareAccessLabels } from "./clinicalCareAccessLabels";
 import { patientCareTransferLabels } from "./patientCareTransferLabels";
 import { walkInRoutingLabels } from "./walkInRoutingLabels";
@@ -161,7 +162,7 @@ function resolveSourceLabel(source: string, locale: string, key?: string): strin
     const entry = key ? bundle.byKey[key] : undefined;
     const keyed = entry?.source === source ? entry.translations[language] : undefined;
     const translated = ({ en: enFallback, es: esFallback, he: heFallback } as Record<string, Record<string, string>>)[language]?.[source]
-        ?? keyed ?? bundle.bySource[source]?.[language];
+        ?? keyed ?? bundle.bySource[source]?.[language] ?? surveyEnglish[source];
     return validUiTranslation(source, translated) ? translated : null;
 }
 

@@ -1795,6 +1795,19 @@ const Header: React.FC<HeaderProps> = ({ receptionClinic }) => {
 
                     {showAdminHeaderNav && (
                         <Link
+                            to="/admin/consultation"
+                            className={
+                                "hover:text-blue-600 transition-colors " +
+                                (location.pathname === "/admin/consultation"
+                                    ? "text-blue-600 font-medium"
+                                    : "text-gray-600")
+                            }
+                        >
+                            <HeaderLabel text={headerLabels.nav.survey} />
+                        </Link>
+                    )}
+                    {showAdminHeaderNav && (
+                        <Link
                             to="/admin/db-status"
                             className={
                                 "hover:text-blue-600 transition-colors " +
@@ -1996,6 +2009,9 @@ const Header: React.FC<HeaderProps> = ({ receptionClinic }) => {
                                 <Link to="/admin/write-operation-audits" onClick={() => setIsMobileMenuOpen(false)} className="block rounded px-2 py-2 text-sm text-gray-700 hover:bg-gray-50"><HeaderLabel text={headerLabels.nav.dbAudits} /></Link>
                             )}
 
+                            {showAdminHeaderNav && (
+                                <Link to="/admin/consultation" onClick={() => setIsMobileMenuOpen(false)} className="block rounded px-2 py-2 text-sm text-gray-700 hover:bg-gray-50"><HeaderLabel text={headerLabels.nav.survey} /></Link>
+                            )}
                             {showAdminHeaderNav && (
                                 <Link to="/admin/db-status" onClick={() => setIsMobileMenuOpen(false)} className="block rounded px-2 py-2 text-sm text-gray-700 hover:bg-gray-50"><HeaderLabel text={headerLabels.nav.dbStatus} /></Link>
                             )}

@@ -1,0 +1,266 @@
+#clinia-view {
+    color-scheme:dark;
+    max-width:1120px;
+    margin:16px auto;
+    --ink:#eaf5f7;
+    --sub:#adc3ce;
+    --line:#354950;
+    --paper:#192c34;
+    --bg:#102129;
+    --teal:#57dbbe;
+    font:14px/1.4 system-ui,sans-serif;
+    color:var(--ink);
+    background:var(--bg);
+    border:1px solid var(--line);
+    border-radius:16px;
+    container-type:inline-size;
+    overflow:hidden;
+    font-variant-numeric:tabular-nums
+}
+#clinia-view * {
+    box-sizing:border-box
+}
+#clinia-view [hidden] {
+    display:none!important
+}
+#clinia-view .mast,#clinia-view .tools,#clinia-view .brand,#clinia-view .tag,#clinia-view label,#clinia-view .key,#clinia-view .pair {
+    display:flex;
+    align-items:center;
+    gap:9px
+}
+#clinia-view .mast {
+    background:var(--paper);
+    padding:15px 20px;
+    border-bottom:1px solid var(--line);
+    gap:16px
+}
+#clinia-view .brand {
+    font-size:22px;
+    font-weight:750;
+    letter-spacing:-1px
+}
+#clinia-view .brand em {
+    color:var(--teal);
+    font-style:normal
+}
+#clinia-view .module {
+    font-size:16px;
+    font-weight:550;
+    border-left:1px solid var(--line);
+    padding-left:16px
+}
+#clinia-view .content {
+    padding:22px
+}
+#clinia-view .kicker {
+    font-weight:650;
+    color:var(--teal);
+    font-size:11px;
+    letter-spacing:1.4px;
+    text-transform:uppercase
+}
+#clinia-view h1 {
+    font-size:clamp(21px,3cqw,28px);
+    line-height:1.2;
+    letter-spacing:-.7px;
+    margin:6px 0 16px;
+    font-weight:680
+}
+#clinia-view .tools {
+    justify-content:space-between;
+    flex-wrap:wrap;
+    margin-bottom:18px;
+    font-size:13px
+}
+#clinia-view .pair {
+    flex-wrap:wrap;
+    gap:12px
+}
+#clinia-view .tag {
+    background:#493718;
+    color:#ffdb94;
+    padding:4px 9px;
+    border-radius:6px;
+    font-size:12px;
+    font-weight:550;
+    gap:6px
+}
+#clinia-view label {
+    cursor:pointer;
+    min-height:34px
+}
+#clinia-view input {
+    accent-color:var(--teal);
+    height:17px;
+    width:17px;
+    margin:0
+}
+#clinia-view .group {
+    display:flex;
+    border:1px solid var(--line);
+    background:var(--paper);
+    padding:3px;
+    border-radius:9px
+}
+#clinia-view button {
+    font:inherit;
+    font-weight:550;
+    background:transparent;
+    color:var(--sub);
+    border:0;
+    padding:6px 11px;
+    border-radius:6px;
+    cursor:pointer
+}
+#clinia-view button[aria-pressed=true] {
+    background:var(--ink);
+    color:var(--paper)
+}
+#clinia-view .charts {
+    display:grid;
+    grid-template-columns:repeat(3,minmax(0,1fr));
+    gap:14px
+}
+#clinia-view article,#clinia-view .empty {
+    border:1px solid var(--line);
+    background:var(--paper);
+    border-radius:13px;
+    padding:18px
+}
+#clinia-view article {
+    --tone:var(--teal)
+}
+#clinia-view article:nth-child(2) {
+    --tone:#89b3ff
+}
+#clinia-view article:nth-child(3) {
+    --tone:#c2a5ff
+}
+#clinia-view .key {
+    font-size:12px;
+    color:var(--tone);
+    font-weight:650
+}
+#clinia-view .key span {
+    background:color-mix(in srgb,var(--tone) 11%,var(--paper));
+    display:grid;
+    place-items:center;
+    width:32px;
+    height:32px;
+    border-radius:9px
+}
+#clinia-view h2 {
+    font-size:16px;
+    line-height:1.35;
+    font-weight:640;
+    letter-spacing:-.28px;
+    margin:12px 0 0;
+    min-height:4.05em;
+    text-wrap:pretty
+}
+#clinia-view .lead {
+    margin:14px 0 15px;
+    padding-bottom:16px;
+    border-bottom:1px solid var(--line);
+    display:flex;
+    gap:12px;
+    align-items:center;
+    font-weight:550;
+    font-size:13px;
+    line-height:1.3;
+    min-height:74px
+}
+#clinia-view .lead strong {
+    color:var(--tone);
+    font-size:clamp(30px,3.6cqw,37px);
+    letter-spacing:-1.6px;
+    white-space:nowrap;
+    font-weight:650
+}
+#clinia-view .line {
+    display:flex;
+    align-items:end;
+    justify-content:space-between;
+    gap:8px;
+    font-size:13px;
+    line-height:1.3
+}
+#clinia-view .line b {
+    white-space:nowrap;
+    font-weight:630
+}
+#clinia-view .rail {
+    height:7px;
+    border-radius:4px;
+    background:var(--bg);
+    margin-top:7px
+}
+#clinia-view .rail div {
+    height:100%;
+    border-radius:inherit;
+    background:var(--tone)
+}
+#clinia-view .row+.row {
+    margin-top:14px
+}
+#clinia-view .meta {
+    margin-top:17px;
+    font-size:12px;
+    color:var(--sub)
+}
+#clinia-view .empty {
+    text-align:center;
+    padding:46px 14px
+}
+#clinia-view .empty .meta {
+    margin-top:6px
+}
+@container(max-width:880px) {
+    #clinia-view .content {
+    padding:15px
+}#clinia-view article {
+    padding:13px
+}#clinia-view .charts {
+    gap:10px
+}#clinia-view h2 {
+    min-height:5.4em
+}#clinia-view .lead {
+    display:block;
+    min-height:115px
+}#clinia-view .lead strong {
+    display:block;
+    margin-bottom:5px
+}
+}
+@container(max-width:715px) {
+    #clinia-view .charts {
+    grid-template-columns:1fr
+}#clinia-view h2 {
+    min-height:0
+}#clinia-view .lead {
+    display:flex;
+    min-height:0
+}#clinia-view .lead strong {
+    margin:0
+}#clinia-view article {
+    padding:17px
+}#clinia-view .mast {
+    padding:13px;
+    gap:10px
+}#clinia-view .module {
+    padding-left:10px;
+    font-size:14px
+}#clinia-view .content {
+    padding:14px
+}
+}
+@media(pointer:coarse) {
+    #clinia-view button,#clinia-view label {
+    min-height:44px
+}
+}
+#clinia-view .foot { margin-top: 18px; font-size: 12px; color: var(--sub); }
+#clinia-view .mast { color: var(--ink); }
+#clinia-view .brand svg { color: var(--paper); background: var(--teal); padding: 4px; border-radius: 9px; }
+#clinia-view h1, #clinia-view h2 { color: var(--ink); }
+#clinia-view .lead { margin-top: 14px; }
