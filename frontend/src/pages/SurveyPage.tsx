@@ -2,8 +2,7 @@ import { useEffect, useState } from "react";
 import "./SurveyPage.css";
 import { Activity, FlaskConical, Clock3, MessagesSquare, Users } from "lucide-react";
 import { useAuth } from "../hooks/useAuth";
-import { useUiLabels } from "../hooks/useUiLabels";
-import { surveyEnglish } from "../i18n/surveyTranslations";
+import { useUiLabelTree, useUiLabels } from "../hooks/useUiLabels";
 import { labels } from "../i18n/uiLabels";
 import { isAdminRole } from "../auth/roles";
 import { SessionExpiredError } from "../services/authService";
@@ -13,16 +12,11 @@ type Snapshot = { offline?: boolean; live: Results; all: Results | null; readAt:
 const icons = [Clock3, Users, MessagesSquare];
 
 
-const english: typeof labels.survey = JSON.parse(JSON.stringify(labels.survey), (_, value) =>
-    typeof value === "string" ? surveyEnglish[value] ?? value : value
-);
-
 export function SurveyPage() {
     const { user, isAuthenticated, authFetch } = useAuth();
     const allowed = isAuthenticated && isAdminRole(user?.role);
-    const { locale: selected } = useUiLabels();
-    const locale = selected.startsWith("fr") ? "fr-CA" : "en-CA";
-    const l = locale === "fr-CA" ? labels.survey : english;
+    const { locale } = useUiLabels();
+    const l = useUiLabelTree(labels.survey);
     const [data, setData] = useState<Snapshot | null>(null);
     const [error, setError] = useState<"setup" | "unavailable" | null>(null);
     const [exclude, setExclude] = useState(true);
@@ -72,7 +66,7 @@ export function SurveyPage() {
     if (!allowed) return null;
     const view = exclude || !data?.all ? data?.live : data.all;
     return (
-        <section lang={locale} dir="ltr" id="clinia-view" aria-label={l.title}>
+        <section lang={locale} dir={locale.startsWith("he") ? "rtl" : "ltr"} id="clinia-view" aria-label={l.title}>
             <div className="mast">
                 <div className="brand"><Activity size={32} aria-hidden="true" /><span>{l.brand}<em>{l.suffix}</em></span></div>
                 <span className="module">{l.module}</span>

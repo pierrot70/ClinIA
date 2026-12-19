@@ -1,6 +1,6 @@
 # ClinIA — Consultation
 
-Écran /admin/consultation, API GET /api/admin/survey. Interface en français et en anglais, avec repli sur l’anglais pour les autres langues. Les résultats sont globaux pour les ADMIN et SUPERADMIN. Aucun filtre par clinique.
+Écran /admin/consultation, API GET /api/admin/survey. Interface dans les neuf langues de ClinIA. Les résultats sont globaux pour les ADMIN et SUPERADMIN. Aucun filtre par clinique.
 
 ## Configuration serveur
 
