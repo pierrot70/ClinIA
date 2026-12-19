@@ -8,6 +8,7 @@ const languages = ["en", "es", "ko", "vi", "no", "ja", "zh", "he"] as const;
 type Row = readonly [string, string, string, string, string, string, string, string];
 const rows: Record<string, Row> = {
   [UI_LABELS_FR.header.nav.dbAudits]: ["Database audits", "Auditorías de la base de datos", "데이터베이스 감사", "Kiểm toán cơ sở dữ liệu", "Databaserevisjoner", "データベース監査", "数据库审计", "ביקורות מסד נתונים"],
+  [UI_LABELS_FR.header.nav.survey]: ["Survey","Encuesta","설문 조사","Khảo sát","Undersøkelse","アンケート","问卷调查","סקר"],
   [UI_LABELS_FR.header.nav.dbStatus]: ["Database status", "Estado de la base de datos", "데이터베이스 상태", "Trạng thái cơ sở dữ liệu", "Databasestatus", "データベースの状態", "数据库状态", "מצב מסד הנתונים"],
   [UI_LABELS_FR.header.aiMode.mock]: ["Simulated AI", "IA simulada", "모의 AI", "AI mô phỏng", "Simulert KI", "シミュレーションAI", "模拟 AI", "בינה מלאכותית מדומה"],
   [UI_LABELS_FR.header.aiMode.real]: ["Live AI", "IA real", "실제 AI", "AI thực", "Reell KI", "実際のAI", "真实 AI", "בינה מלאכותית פעילה"],
