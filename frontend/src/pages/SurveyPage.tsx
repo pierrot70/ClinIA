@@ -18,13 +18,13 @@ export function SurveyPage() {
     const { locale } = useUiLabels();
     const l = useUiLabelTree(labels.survey);
     const [data, setData] = useState<Snapshot | null>(null);
-    const [error, setError] = useState<"setup" | "unavailable" | null>(null);
+    const [loadState, setLoadState] = useState<"setup" | "unavailable" | null>(null);
     const [exclude, setExclude] = useState(true);
     const [percent, setPercent] = useState(true);
 
     useEffect(() => {
         setData(null);
-        setError(null);
+        setLoadState(null);
         if (!allowed) return;
         const controller = new AbortController();
         let busy = false;
@@ -39,16 +39,16 @@ export function SurveyPage() {
                 if (controller.signal.aborted) return;
                 if (!response.ok || !body.data?.live) {
                     setData(null);
-                    setError(body.code === "SURVEY_NOT_CONFIGURED" ? "setup" : "unavailable");
+                    setLoadState(body.code === "SURVEY_NOT_CONFIGURED" ? "setup" : "unavailable");
                     return;
                 }
                 setData(body.data);
-                setError(null);
+                setLoadState(null);
             } catch (err) {
                 if (controller.signal.aborted) return;
                 if (err instanceof SessionExpiredError) stopped = true;
                 setData(null);
-                setError("unavailable");
+                setLoadState("unavailable");
             } finally {
                 busy = false;
             }
@@ -76,7 +76,7 @@ export function SurveyPage() {
                 <h1>{l.subject}</h1>
                 <div className="tools">
                     <div className="pair" role="status">
-                        {error ? l[error] : !view || !data ? l.loading : <>
+                        {loadState ? l[loadState] : !view || !data ? l.loading : <>
                             <strong>{view.total} {view.total > 1 ? l.total : l.single}</strong>
                             {data.all && !exclude && <span className="tag"><FlaskConical size={14} />{data.live.total === 0 ? l.trials : l.included.replace("{count}", String(data.all.total - data.live.total))}</span>}
                         </>}
