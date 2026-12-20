@@ -74,7 +74,7 @@ it("reads only the dashboard range and returns only validated aggregates", async
         expect(await failed.text()).not.toContain("private error");
         const response = await fetch(url);
         expect(response.headers.get("cache-control")).toContain("no-store");
-        expect(await response.json()).toEqual({ data: { ...parseDashboard(rows), readAt: expect.any(Number) } });
+        expect(await response.json()).toEqual({ data: { live: parseDashboard(rows).live, all: null, trialsRemoved: true, readAt: expect.any(Number) } });
         expect(decodeURIComponent(request.mock.calls[1][0].url)).toMatch(/values\/'Tableau de bord'!B2:C31$/);
         await fetch(url);
         expect(request).toHaveBeenCalledTimes(2);

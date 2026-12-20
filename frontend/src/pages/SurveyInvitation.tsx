@@ -33,7 +33,7 @@ export default function SurveyInvitation() {
     return (
         <div id="cia-invite">
             <header>
-                <div className="brand"><Activity aria-hidden="true" style={{background:"var(--mint)",color:"var(--deep)",height:35,padding:4,borderRadius:9}}/>Clin<span>IA</span></div>
+                <div className="brand"><Activity aria-hidden="true" style={{background:"var(--mint)",color:"var(--deep)",height:35,padding:4,borderRadius:9}}/>{l.brand}<span>{l.suffix}</span></div>
                 <div className="langs" role="group" aria-label={l.language}>
                     <button lang="fr" aria-pressed={lang === "fr"} onClick={() => select("fr")}>{l.french}</button>
                     <button lang="en" aria-pressed={lang === "en"} onClick={() => select("en")}>{l.english}</button>

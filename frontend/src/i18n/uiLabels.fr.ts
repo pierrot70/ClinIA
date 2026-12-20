@@ -2896,6 +2896,7 @@ export const UI_LABELS_FR = {
 export type UiLabelsFr = typeof UI_LABELS_FR;
 
 export const INVITATION_FR = {
+    brand: "Clin", suffix: "IA",
     hello: "Bonjour,",
     helloTest: "Bonjour,",
     title: "Un patient arrive en retard.",

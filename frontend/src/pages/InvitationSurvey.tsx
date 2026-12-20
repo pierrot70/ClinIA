@@ -8,11 +8,11 @@ export function InvitationSurvey({ lang, close }: { lang: "en" | "fr"; close: ()
     const sending = status === "sending";
     const [answers, setAnswers] = useState<number[][]>([[], [], [], []]);
     const [review, setReview] = useState(false);
-    const [error, setError] = useState<"" | "missing" | "invalid" | "uncertain">("");
+    const [error, setIssueKey] = useState<"" | "missing" | "invalid" | "uncertain">("");
     const consent = answers[3][0] === 0;
     useEffect(() => { window.scrollTo(0, 0); }, [review, status]);
     function choose(index: number, value: number, checked: boolean) {
-        setError("");
+        setIssueKey("");
         setAnswers(old => old.map((row, i) => {
             if (index !== i) return row;
             if (i !== 2) return [value];
@@ -34,19 +34,19 @@ export function InvitationSurvey({ lang, close }: { lang: "en" | "fr"; close: ()
                 if (sending) return;
                 const form = event.currentTarget;
                 if (!review) {
-                    if (answers.slice(0, 3).some(row => !row.length)) setError("missing");
+                    if (answers.slice(0, 3).some(row => !row.length)) setIssueKey("missing");
                     else setReview(true);
                     return;
                 }
                 const email = form.elements.namedItem("entry.294469484") as HTMLInputElement | null;
                 if (consent && !email?.validity.valid) {
-                    setError("invalid");
+                    setIssueKey("invalid");
                     email?.focus();
                     return;
                 }
                 const body = new URLSearchParams();
                 new FormData(form).forEach((v, k) => body.append(k, String(v)));
-                setError("");
+                setIssueKey("");
                 setStatus("sending");
                 try {
                     const response = await fetch(form.action, {
@@ -58,7 +58,7 @@ export function InvitationSurvey({ lang, close }: { lang: "en" | "fr"; close: ()
                     setAnswers([[], [], [], []]);
                     setStatus("saved");
                 } catch {
-                    setError("uncertain");
+                    setIssueKey("uncertain");
                     setStatus("idle");
                 }
             }}>
@@ -84,13 +84,13 @@ export function InvitationSurvey({ lang, close }: { lang: "en" | "fr"; close: ()
                     <input key={names[i]+index} type="hidden" name={names[i]} value={l.questions[i].choices[index]} />))}
                 {consent && <label className="email">{l.email}
                     <input type="email" disabled={sending} required pattern=".+@.+[.].+" name="entry.294469484"
-                        autoComplete="email" onChange={() => setError("")} />
+                        autoComplete="email" onChange={() => setIssueKey("")} />
                 </label>}
             </>}
             {error && <p role="alert">{l[error]}</p>}
             <div className="actions">
                 <button disabled={sending} type="button" onClick={() => {
-                    setError("");
+                    setIssueKey("");
                     if (review) setReview(false);
                     else close();
                 }}>{l.back}</button>
