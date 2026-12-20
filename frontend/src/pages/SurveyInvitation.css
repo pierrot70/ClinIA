@@ -1,0 +1,48 @@
+
+#cia-invite{--ink:light-dark(#102f40,#effafa);--mut:light-dark(#415e6b,#bdcfd6);--sea:light-dark(#007466,#59dfc4);--paper:light-dark(#fff,#192d36);--mist:light-dark(#f0f8f7,#102129);--line:light-dark(#d5e7e5,#334b54);--foam:light-dark(#cbeee7,#204943);--mint:light-dark(#5cdec3,#58dbc1);--deep:light-dark(#103544,#0f3039);font:16px/1.55 'Segoe UI',system-ui,sans-serif;color:var(--ink);background:var(--mist);container-type:inline-size}
+#cia-invite *{box-sizing:border-box}
+#cia-invite [hidden]{display:none!important}
+#cia-invite header,#cia-invite footer,#cia-invite .actions,#cia-invite .brand,#cia-invite .langs,#cia-invite button,#cia-invite a{display:flex;align-items:center}
+#cia-invite header,#cia-invite footer{background:var(--paper);padding:18px 6%;justify-content:space-between;gap:10px;flex-wrap:wrap}
+#cia-invite header{border-bottom:1px solid var(--line)}
+#cia-invite .brand{font-size:26px;font-weight:750;letter-spacing:-1.3px}
+#cia-invite .brand span{color:var(--sea)}
+#cia-invite .brand svg{margin-right:9px;width:35px}
+#cia-invite .langs{padding:3px;background:var(--mist);border-radius:30px;border:1px solid var(--line)}
+#cia-invite button{cursor:pointer;line-height:1.3;font-family:inherit;font-weight:600;font-size:14px;color:var(--mut);padding:10px 16px;border:0;border-radius:24px;background:transparent;justify-content:center;gap:12px;min-height:40px}
+#cia-invite button:hover{background:var(--foam)}
+#cia-invite button[aria-pressed=true],#cia-invite .go{background:var(--sea);color:var(--paper)}
+#cia-invite .go{padding:15px 23px;font-size:16px;border-radius:12px}
+#cia-invite .go:hover{filter:brightness(1.09)}
+#cia-invite .hero{display:grid;grid-template-columns:1.46fr 1fr;padding:6% 6% 5%;align-items:center;gap:3%}
+#cia-invite h1{font:730 clamp(30px,4.45cqw,48px)/1.12 'Segoe UI',system-ui,sans-serif;letter-spacing:-.04em;margin:16px 0 20px;text-wrap:balance}
+#cia-invite h1 span{display:block;color:var(--sea)}
+#cia-invite p{margin:0;color:var(--mut);font-size:16px;line-height:1.6}
+#cia-invite .hello{font-weight:600;color:var(--ink)}
+#cia-invite .art{width:100%;display:block}
+#cia-invite .actions{gap:16px;flex-wrap:wrap;margin-top:26px}
+#cia-invite .time,#cia-invite footer{font-size:13px;color:var(--mut)}
+#cia-invite .time{display:flex;align-items:center;gap:6px}
+#cia-invite footer{border-top:1px solid var(--line);justify-content:center;text-align:center;padding-block:21px}
+@container(max-width:650px){#cia-invite .hero{display:block;padding:32px 6%}#cia-invite .art{display:none}#cia-invite header{padding:14px 4%}#cia-invite .brand{font-size:21px}#cia-invite .brand svg{width:28px;margin-right:5px}#cia-invite button{font-size:13px;padding:9px 10px;min-height:44px}#cia-invite .go{padding:14px;font-size:15px}#cia-invite .hero .go{width:100%}#cia-invite .hero .actions{justify-content:center}}
+#cia-invite {color-scheme:light dark;min-height:100vh}
+#cia-invite .go {text-decoration:none;font-weight:600;display:inline-flex;align-items:center;justify-content:center;gap:12px}
+#cia-invite .hero {max-width:1120px;margin:auto}
+#cia-invite .langs button {font-family:inherit}
+#cia-invite header,#cia-invite footer {position:static;height:auto}
+
+#cia-invite .invitation-survey {max-width:760px;margin:auto;padding:32px 5%}
+#cia-invite .invitation-survey h1 {font-size:26px}
+#cia-invite .invitation-survey fieldset {min-width:0;margin:24px 0}
+#cia-invite .invitation-survey legend, #cia-invite .email {font-weight:650;margin-bottom:8px}
+#cia-invite .invitation-survey label {display:flex;gap:12px;align-items:center;padding:11px 14px;margin:6px 0;background:var(--paper);border:1px solid var(--line);border-radius:10px;cursor:pointer}
+#cia-invite .invitation-survey label:has(:checked) {border-color:var(--sea);background:var(--foam)}
+#cia-invite .invitation-survey input {accent-color:var(--sea);flex:none;width:18px;height:18px}
+#cia-invite .invitation-survey .email {display:block}
+#cia-invite .email input {display:block;width:100%;height:44px;border:1px solid var(--sea);border-radius:6px;padding:8px;margin-top:8px;font-weight:400}
+#cia-invite .invitation-survey .actions {justify-content:space-between}
+#cia-invite .invitation-survey [role="alert"] {color:light-dark(#a02020,#ffb2ac);font-weight:650}
+
+#cia-invite .receipt {text-align:center;padding-block:72px}
+#cia-invite .receipt svg {margin:auto;color:var(--sea)}
+#cia-invite .invitation-survey button:disabled {cursor:wait;opacity:.7}

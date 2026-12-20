@@ -2894,3 +2894,45 @@ export const UI_LABELS_FR = {
 } as const;
 
 export type UiLabelsFr = typeof UI_LABELS_FR;
+
+export const INVITATION_FR = {
+    hello: "Bonjour,",
+    helloTest: "Bonjour,",
+    title: "Un patient arrive en retard.",
+    sub: "Que fait votre équipe ?",
+    copy: "Comment la réception et les médecins se coordonnent-ils dans votre clinique ? Vos réponses nous aideront à adapter ClinIA à votre façon de gérer les rendez-vous.",
+    copyTest: "Comment la réception et les médecins se coordonnent-ils dans votre clinique ? Vos réponses m’aideront à adapter ClinIA à votre façon de gérer les rendez-vous.",
+    cta: "Répondre aux trois questions",
+    time: "Environ 1 minute",
+    language: "Langue",
+    french: "Français",
+    english: "English",
+    footer: "Participation volontaire · Aucun compte requis · Rien à télécharger",
+    footerTest: "Essai ClinIA · Participation volontaire · Aucun compte requis · Rien à télécharger",
+};
+
+export const FRENCH_SURVEY = {
+    thanks: "Merci pour votre participation !",
+    saved: "Vos réponses ont bien été enregistrées. Vous pouvez fermer cette page.",
+    sending: "Envoi en cours…",
+    uncertain: "Impossible de confirmer l’enregistrement. Vos réponses sont peut-être déjà enregistrées. Vérifiez avant de réessayer.",
+    next: "Suivant",
+    submit: "Envoyer mes réponses",
+    back: "Retour",
+    review: "Vérifiez vos réponses",
+    email: "À quelle adresse courriel souhaitez-vous recevoir les prochains questionnaires ClinIA ?",
+    invalid: "Veuillez saisir une adresse courriel valide.",
+    missing: "Veuillez répondre aux trois questions avant de continuer.",
+    info: "Vos réponses seront enregistrées dans Google Forms. Ne fournissez aucun renseignement sur un patient.",
+    infoTest: "Essai uniquement. Utilisez des renseignements fictifs. Vos réponses seront envoyées à Google Forms.",
+    questions: [
+        { title: "À partir de quel moment considérez-vous qu’un patient est en retard ?",
+          choices: ["Dès que l’heure du rendez-vous est dépassée", "Après 5 minutes", "Après 10 minutes", "Après 15 minutes ou plus", "Lorsque le médecin est prêt à le recevoir", "Cela dépend des circonstances"] },
+        { title: "Qui décide si un patient en retard sera reçu ?",
+          choices: ["Le médecin", "La réceptionniste", "Le médecin et la réceptionniste conjointement", "Une procédure préétablie s’applique", "Cela dépend des circonstances"] },
+        { title: "Comment la réception informe-t-elle le médecin de l’arrivée tardive d’un patient ? (Plusieurs réponses possibles)",
+          choices: ["Par le dossier médical électronique (DME)", "Par messagerie interne", "Par téléphone ou interphone", "Verbalement, en personne", "Le médecin le constate lui-même", "Autre moyen"] },
+        { title: "Accepteriez-vous de recevoir occasionnellement d’autres courts questionnaires ClinIA ? (Facultatif)",
+          choices: ["Oui, avec plaisir", "Non, merci"] },
+    ],
+};

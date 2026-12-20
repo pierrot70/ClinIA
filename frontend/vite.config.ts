@@ -1,3 +1,4 @@
+import { invitationStaging } from "./invitationStaging";
 import { readFileSync } from "node:fs";
 import { resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -10,7 +11,7 @@ const pkg = JSON.parse(
 );
 
 export default defineConfig({
-  plugins: [react()],
+  plugins: [react(), invitationStaging],
   define: {
     "import.meta.env.VITE_BUILD_TIME": JSON.stringify(
       new Date().toISOString()

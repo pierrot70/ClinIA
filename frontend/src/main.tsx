@@ -10,8 +10,13 @@ import { AuthProvider } from "./auth/AuthContext";
 import { ClinicalAnalysisNavigationProvider } from "./contexts/ClinicalAnalysisNavigationContext";
 import { ReceptionClinicProvider } from "./contexts/ReceptionClinicContext";
 
+// Keep the standalone invitation outside the clinical session providers.
+const SurveyInvitation = React.lazy(() => import("./pages/SurveyInvitation"));
+
 ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
-  // <React.StrictMode>
+  window.location.pathname === "/invitation" && (import.meta.env.PROD || window.location.port === "5174")
+    ? <React.Suspense fallback={null}><SurveyInvitation /></React.Suspense>
+    :
     <BrowserRouter>
       <HomeI18nProvider>
         <AuthProvider>

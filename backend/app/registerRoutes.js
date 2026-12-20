@@ -13,6 +13,7 @@ import authRouter from "../routes/auth.js";
 import translationRouter from "../routes/translation.js";
 import mocksRouter from "../routes/mocks.js";
 import healthRouter from "../routes/health.js";
+import invitationRouter from "../routes/invitation.js";
 import surveyRouter from "../routes/survey.js";
 import dbStatusRouter from "../routes/dbStatus.js";
 import writeOperationAuditsRouter from "../routes/writeOperationAudits.js";
@@ -56,6 +57,7 @@ export function registerRoutes(app, deps) {
     } = deps;
 
     app.use("/api/health", healthRouter);
+    app.use("/api/invitation", invitationRouter);
 
     // CSP reports are browser telemetry, not user API requests. The route
     // only accepts minimized reports and applies its own IP-based limit.

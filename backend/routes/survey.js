@@ -1,7 +1,11 @@
-import { readFile, stat } from "node:fs/promises";
+import { readFile } from "node:fs/promises";
 import express from "express";
 import { JWT } from "google-auth-library";
 
+import { readStaging } from "./stagingSurvey.js";
+
+const bilingualStaging = process.env.NODE_ENV === "development" &&
+    process.env.CLINIA_INSTANCE_ID?.startsWith("mongo-rs-test-backend");
 const router = express.Router();
 const workbook = process.env.CONSULTATION_SHEET_ID || "1V18GbSSGftVyXtcqeGeo0Fj8cztP5vZjTbh8umH5MGc";
 const range = encodeURIComponent("'Tableau de bord'!B2:C31");
@@ -48,11 +52,17 @@ async function load(encoded, file) {
             scopes: ["https://www.googleapis.com/auth/spreadsheets.readonly"],
             transporterOptions: { timeout: 10000, retry: false } });
     }
+    if (bilingualStaging) {
+        snapshot = { ...await readStaging(client), readAt: Date.now() };
+        return snapshot;
+    }
     const { data } = await client.request({
         url: "https://sheets.googleapis.com/v4/spreadsheets/" + workbook + "/values/" + range,
         params: { valueRenderOption: "UNFORMATTED_VALUE" }, timeout: 10000, retry: false,
     });
-    snapshot = { ...parseDashboard(data.values), readAt: Date.now() };
+    const { live } = parseDashboard(data.values);
+    // Production never exposes the 11 historical trials, even in the unfiltered view.
+    snapshot = { live, all: null, trialsRemoved: true, readAt: Date.now() };
     return snapshot;
 }
 
@@ -61,21 +71,10 @@ router.get("/", async (_req, res) => {
     const credentials = process.env.CONSULTATION_GOOGLE_CREDENTIALS_B64;
     const file = process.env.CONSULTATION_GOOGLE_CREDENTIALS_FILE;
     if (!credentials && !file) {
-        // Explicit local staging export. Never substitute a snapshot for a failing live connection.
-        if (process.env.NODE_ENV === "development" && process.env.CLINIA_INSTANCE_ID?.startsWith("mongo-rs-test-backend")) {
-            const path = "/var/local/clinia-survey.json";
-            try {
-                const { mtimeMs } = await stat(path);
-                const rows = JSON.parse(await readFile(path, "utf8"));
-                return res.json({ data: { ...parseDashboard(rows), readAt: mtimeMs, offline: true } });
-            } catch (error) {
-                if (error.code !== "ENOENT") return res.status(502).json({ code: "SURVEY_UNAVAILABLE" });
-            }
-        }
         return res.status(503).json({ code: "SURVEY_NOT_CONFIGURED" });
     }
     try {
-        if (!snapshot || Date.now() - snapshot.readAt >= 30000) {
+        if (!snapshot || Date.now() - snapshot.readAt >= (bilingualStaging ? 10000 : 30000)) {
             pending ??= load(credentials, file).finally(() => { pending = null; });
             await pending;
         }

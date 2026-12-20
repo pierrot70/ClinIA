@@ -84,6 +84,7 @@ services:
       MONGO_URI: "${MONGO_URI}"
       JWT_SECRET: "${JWT_SECRET}"
       CONSULTATION_GOOGLE_CREDENTIALS_FILE: /run/clinia-consultation/consultation.json
+      CONSULTATION_PUBLIC_FORM: "1FAIpQLSe4cetlMi-u1djCWzoOmh7bzyBzNuX-mp0OkyAKSQGIR4q4RA"
       CONSULTATION_SHEET_ID: "1V18GbSSGftVyXtcqeGeo0Fj8cztP5vZjTbh8umH5MGc"
       OPENAI_API_KEY: "${OPENAI_API_KEY}"
       OPENAI_MODEL: gpt-4.1-mini

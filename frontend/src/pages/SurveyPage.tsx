@@ -8,7 +8,7 @@ import { isAdminRole } from "../auth/roles";
 import { SessionExpiredError } from "../services/authService";
 
 type Results = { total: number; counts: number[][] };
-type Snapshot = { offline?: boolean; live: Results; all: Results | null; readAt: number };
+type Snapshot = { trialsRemoved?: boolean; byLanguage?: [number, number]; offline?: boolean; live: Results; all: Results | null; readAt: number };
 const icons = [Clock3, Users, MessagesSquare];
 
 
@@ -19,7 +19,8 @@ export function SurveyPage() {
     const l = useUiLabelTree(labels.survey);
     const [data, setData] = useState<Snapshot | null>(null);
     const [loadState, setLoadState] = useState<"setup" | "unavailable" | null>(null);
-    const [exclude, setExclude] = useState(true);
+    const [filter, setExclude] = useState<boolean | null>(null);
+    const exclude = filter ?? !data?.byLanguage;
     const [percent, setPercent] = useState(true);
 
     useEffect(() => {
@@ -54,7 +55,7 @@ export function SurveyPage() {
             }
         }
         void refresh();
-        const timer = window.setInterval(refresh, 60000);
+        const timer = window.setInterval(refresh, import.meta.env.DEV && window.location.port === "5174" ? 15000 : 60000);
         document.addEventListener("visibilitychange", refresh);
         return () => {
             controller.abort();
@@ -78,6 +79,7 @@ export function SurveyPage() {
                     <div className="pair" role="status">
                         {loadState ? l[loadState] : !view || !data ? l.loading : <>
                             <strong>{view.total} {view.total > 1 ? l.total : l.single}</strong>
+                            {data.byLanguage && !exclude && <span>FR · {data.byLanguage[0]}　EN · {data.byLanguage[1]}</span>}
                             {data.all && !exclude && <span className="tag"><FlaskConical size={14} />{data.live.total === 0 ? l.trials : l.included.replace("{count}", String(data.all.total - data.live.total))}</span>}
                         </>}
                     </div>
@@ -85,7 +87,7 @@ export function SurveyPage() {
                         {data.all ? <label>
                             <input type="checkbox" checked={exclude} onChange={e => setExclude(e.target.checked)} />
                             {l.exclude}
-                        </label> : l.excluded}
+                        </label> : data.trialsRemoved ? <label><input type="checkbox" checked disabled />{l.exclude}</label> : l.excluded}
                         {view.total > 0 && <div className="group">
                             {[true, false].map(mode => <button key={String(mode)} type="button" aria-pressed={mode === percent}
                                 onClick={() => setPercent(mode)}>{mode ? l.percent : l.count}</button>)}
