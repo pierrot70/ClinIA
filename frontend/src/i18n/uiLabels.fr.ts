@@ -1,3 +1,42 @@
+export const STAGING_CHOICES_FR = {
+    keep: "Conserver la nausée dans le résumé",
+    not_relevant: "Nausée jugée non pertinente pour cette consultation",
+    clarify: "À clarifier avec le patient",
+};
+// Only for the fixed headache and nausea questionnaire in staging.
+// The server returns committed decisions in descending version order.
+export const STAGING_SUMMARIES_FR = {
+    keep: "Mal de tête et nausée.",
+    not_relevant: "Mal de tête.",
+    clarify: "Mal de tête. Nausée signalée, à clarifier avec la patiente.",
+};
+export const STAGING_SYMPTOM_FR = {
+    caseName: "Staging · Cas fictif 02",
+    original: "Déclaration originale du patient · Lecture seule",
+    reminder: "La patiente a aussi signalé une nausée. Son inclusion dans le résumé reste à confirmer.",
+    recorded: "Décision enregistrée · Version",
+    doctor: "Compte médecin",
+    version: "Version",
+    questionnaire: "Questionnaire original",
+    decision: "Votre décision pour cette consultation",
+    why: "Pourquoi ce choix ? (obligatoire)",
+    failed: "Enregistrement non confirmé. Vérifiez l’historique avant de réessayer.",
+    reread: "Relire la consultation",
+    cancel: "Annuler",
+    region: "Résumé de la consultation",
+    summary: "Résumé de la consultation · Décision",
+    proposal: "Résumé proposé · À vérifier",
+    headache: "Mal de tête.",
+    revise: "Réviser ma décision",
+    examine: "Examiner la nausée déclarée",
+    previous: "Décisions précédentes",
+    title: "Clara Skydive · Nausée déclarée",
+    placeholder: "Utilisez uniquement des renseignements fictifs.",
+    confirm: "Je confirme cette décision sous mon compte médecin. Elle sera enregistrée séparément, sans modifier la déclaration du patient.",
+    saving: "Enregistrement…",
+    submit: "Confirmer et enregistrer",
+} as const;
+
 export const STAGING_AUDIT_FR = {
     title: "Rapport d’audit technique · Simulation",
     reference: "Cas 02 · Clara Skydive · Consultation du 25 décembre 2026 à 17 h 31",
