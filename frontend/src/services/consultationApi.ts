@@ -1,11 +1,31 @@
 import { authFetch } from "./authService";
 
 export interface ConsultationSummary { _id: string; date: string; time: string; status: string; patient?: { nom: string; prenom: string } }
+export type SymptomChoice = "keep" | "not_relevant" | "clarify";
+export interface SymptomReview {
+    proposedCorrection?: string;
+    correction?: { correction: string; author: string; createdAt: string; version: number };
+    statement: string;
+    history: { version: number; choice: SymptomChoice; reason: string; author: string; createdAt: string }[];
+}
+export type DraftMethod = "manual" | "assisted";
+export type AIInfo = { tool: string; modelVersion: string | null };
+export type RecordedReview = {
+    method: DraftMethod; validator: string; validatedAt: string;
+    ai?: AIInfo & { declaredBy: string; declaredAt: string };
+};
 export interface ConsultationDetail {
+    reviewRequired?: boolean;
+    aiTools?: string[];
+    symptomReview?: SymptomReview;
     patient: { _id: string; nom: string; prenom: string };
     appointment: ConsultationSummary;
     notes: {
         _id: string; note: string; authorUserId: string; author: string; createdAt: string;
+        canValidate?: boolean;
+        canAppend?: boolean;
+        addenda?: (RecordedReview & { number: number; text: string; reason: string })[];
+        review?: RecordedReview;
         source?: "CONSULTATION" | "SHARED";
         appointmentId?: string | null;
         authorRole?: "MEDECIN" | null;
