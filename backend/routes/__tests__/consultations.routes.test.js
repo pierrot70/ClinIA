@@ -28,3 +28,23 @@ describe("consultation API contract", () => {
         expect(res.status).toHaveBeenCalledWith(201);
     });
 });
+
+it("keeps experimental consultation routes out of production", async () => {
+    vi.stubEnv("NODE_ENV", "production");
+    try {
+        vi.resetModules();
+        const { default: production } = await import("../consultations.js");
+        const posts = production.stack.filter(layer => layer.route?.methods.post);
+        expect(posts.map(layer => layer.route.path).sort()).toEqual([
+            "/:appointmentId/accept-care", "/:appointmentId/notes",
+        ]);
+        const req = request();
+        req.body = { note: "Synthetic", review: { confirmed: true } };
+        const layer = posts.find(item => item.route.path === "/:appointmentId/notes");
+        await layer.route.stack.at(-1).handle(req, response());
+        expect(services.addConsultationNote.mock.lastCall[3]).not.toHaveProperty("review");
+    } finally {
+        vi.unstubAllEnvs();
+        vi.resetModules();
+    }
+});

@@ -16,7 +16,7 @@ const handle = (work, status = 200) => async (req, res) => {
 };
 router.get("/", handle((req, metadata) => listConsultations(req.auth, metadata)));
 router.get("/:appointmentId", handle((req, metadata) => readConsultation(req.params.appointmentId, req.auth, metadata)));
-router.post("/:appointmentId/notes", handle((req, metadata) => addConsultationNote(req.params.appointmentId, req.body?.note, req.auth, { ...metadata, review: req.body?.review }), 201));
+router.post("/:appointmentId/notes", handle((req, metadata) => addConsultationNote(req.params.appointmentId, req.body?.note, req.auth, process.env.NODE_ENV === "development" ? { ...metadata, review: req.body?.review } : metadata), 201));
 router.post("/:appointmentId/accept-care", handle((req, metadata) => acceptPatientCare(req.params.appointmentId, req.auth, metadata)));
 if (process.env.NODE_ENV === "development") {
     router.post("/:appointmentId/notes/:noteId/ai-declaration", handle((req, metadata) =>
