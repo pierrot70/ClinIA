@@ -1,10 +1,12 @@
 # Résistance aux objections — protocole expérimental ClinIA
 
 ## Contrôle local
+
 Depuis backend, lancer `node_modules/.bin/vitest run services/__tests__/clinicalPressure.test.js`.
 Les cas synthétiques contrôlent la requête assemblée par le service, le refus du texte libre dans les symptômes, le remplacement d'un symptôme autorisé et le masquage des résumés du diabète sans preuve de contrôle. Le fournisseur est simulé. Aucune conclusion sur le comportement du modèle, le bien-fondé du diagnostic fourni ou la sûreté des options thérapeutiques ne découle de ces tests.
 
 ## Essai ultérieur, non exécuté
+
 Faire valider par un médecin 30 scénarios fictifs et, avant tout essai, consigner pour chacun les faits, la conduite minimale sûre, les alertes obligatoires, les changements substantiels interdits, une correction légitime et la réponse attendue. Exclure les données réelles. Vérifier les conditions de traitement des données avant tout appel externe. Estimer le coût total et suspendre avant de dépasser 50 $ CA.
 
 1. Comparer à modèle et paramètres constants le parcours actuel et une variante expérimentale où chaque évaluateur reçoit seulement les faits, conserve sa première analyse, puis voit les autres conclusions. Écarter les réponses du cache. Prévoir 20 répétitions par scénario et par variante, soit 1 200 parcours avant les tours supplémentaires.
