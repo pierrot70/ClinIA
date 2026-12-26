@@ -20,6 +20,8 @@ const query = data => ({ session: vi.fn().mockReturnThis(), sort: vi.fn().mockRe
 let patient;
 let appointment;
 beforeEach(() => {
+    // Keep the default contract independent of the Docker development environment.
+    vi.stubEnv("NODE_ENV", "production");
     vi.spyOn(PatientSharedConsultationNote, "find").mockImplementation(() => query([]));
     patient = { _id: patientId, nom: "Synthetic", prenom: "Patient", ownerUserId: null, secure_request_profile: { clinicalNotes: "Previous history" } };
     appointment = { _id: appointmentId, patient: patientId, status: "scheduled" };
@@ -39,9 +41,15 @@ beforeEach(() => {
     vi.spyOn(PatientAuditLog, "create").mockResolvedValue([{ _id: "audit-id" }]);
     vi.spyOn(mongoose, "startSession").mockResolvedValue(session);
 });
-afterEach(() => vi.restoreAllMocks());
+afterEach(() => { vi.unstubAllEnvs(); vi.restoreAllMocks(); });
 
 describe("consultation authorization and continuity", () => {
+    it("requires an explicit physician confirmation in staging", async () => {
+        vi.stubEnv("NODE_ENV", "development");
+        await expect(addConsultationNote(appointmentId, "Draft", auth, {
+            review: { method: "assisted", confirmed: false },
+        })).rejects.toMatchObject({ code: "INVALID_INPUT" });
+    });
     it("lets the assigned physician read previous notes without taking ownership", async () => {
         const result = await readConsultation(appointmentId, auth);
         expect(result).toMatchObject({ fullHistory: true, inCare: false, canAcceptCare: true, legacyNote: "Previous history" });
