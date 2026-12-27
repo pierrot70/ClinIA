@@ -237,7 +237,7 @@ export function ConsultationsPage() {
     const noteFields = <>
                 <label className="block" htmlFor="consultation-note">{t.add}</label>
                 <p id="consultation-note-help" className="text-sm">{t.noteHelp}</p>
-                <textarea id="consultation-note" aria-describedby="consultation-note-help" placeholder={import.meta.env.DEV ? t.notePlaceholder : undefined}
+                <textarea id="consultation-note" aria-describedby="consultation-note-help" placeholder={t.notePlaceholder}
                     className="min-h-40 w-full rounded border p-3 placeholder:text-slate-500" lang="en" dir="ltr" translate="no" maxLength={20000} required disabled={busy} value={note} onChange={e => setNote(e.target.value)} />
     </>;
     return <section className="mx-auto max-w-5xl space-y-4 p-6" dir={locale === "he" ? "rtl" : "ltr"}>
@@ -264,7 +264,7 @@ export function ConsultationsPage() {
             <h3 className="font-semibold">{t.history}</h3>
             {!detail.fullHistory && <p>{t.ownOnly}</p>}
             {detail.sharedNotesTruncated === true && <p role="status" className="rounded border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">{t.sharedNotesTruncated}</p>}
-            {import.meta.env.DEV && detail.fullHistory && !detail.sharedNotesTruncated && !detail.legacyNote?.trim() && detail.notes.length === 0 &&
+            {detail.fullHistory && !detail.sharedNotesTruncated && !detail.legacyNote?.trim() && detail.notes.length === 0 &&
                 <p className="text-sm text-slate-600">{t.emptyHistory}</p>}
             {detail.legacyNote && <article className="border p-3">
                 <h4>{t.legacy}</h4>
@@ -273,7 +273,7 @@ export function ConsultationsPage() {
             {detail.notes.map(entry => <article key={entry._id} className="border p-3">
                 <p className="text-xs">{t.author}: <span translate="no">{entry.author}</span> — {entry.createdAt}</p>
                 <p className="whitespace-pre-wrap" lang="en" dir="ltr" translate="no">{entry.note}</p>
-                {import.meta.env.DEV && detail.reviewRequired && entry.source === "CONSULTATION" &&
+                {(detail.reviewRequired || entry.review) && entry.source === "CONSULTATION" &&
                     (entry.review ? <div className="mt-3 rounded bg-teal-50 p-3 text-sm text-teal-950">
                         <p>{t.draftMethod} · <strong>{t[entry.review.method]}</strong></p>
                         <AIHistory review={entry.review} number={null} busy={busy}
@@ -288,12 +288,12 @@ export function ConsultationsPage() {
                             <PhysicianReview busy={busy} submit={review => void submitNoteAction(entry._id, "validation", review)} />
                         </details>}
                     </div>)}
-                {import.meta.env.DEV && detail.reviewRequired && entry.source === "CONSULTATION" && entry.review &&
+                {(detail.reviewRequired || entry.review) && entry.source === "CONSULTATION" && entry.review &&
                     <NoteAddenda entry={entry} busy={busy}
                         declare={entry.canAppend ? data => void submitNoteAction(entry._id, "ai-declaration", data) : undefined}
                         save={data => void submitNoteAction(entry._id, "addenda", data)} />}
             </article>)}
-            {detail.canAddNote && (import.meta.env.DEV && detail.reviewRequired
+            {detail.canAddNote && (detail.reviewRequired
                 ? <PhysicianReview busy={busy} disabled={!note.trim()} submit={review => void save(false, review)}>
                     {noteFields}
                 </PhysicianReview>
