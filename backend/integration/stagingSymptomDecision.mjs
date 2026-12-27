@@ -5,7 +5,9 @@ import router from '../routes/consultations.js';
 import {loi25DataLeakGuard} from '../middleware/loi25DataLeakGuard.js';
 import {randomUUID} from "node:crypto";
 const uri="mongodb://127.0.0.1:27183/?directConnection=true&replicaSet=clinia_symptom_fixture";
-assert.equal(process.env.NODE_ENV,"development");
+assert.ok(["development", "production"].includes(process.env.NODE_ENV));
+const dev = process.env.NODE_ENV === "development";
+const collection = suffix => db.collection((dev ? "stagingNote" : "consultationNote") + suffix);
 
 const dbName="clinia_synthetic_review_"+randomUUID().replaceAll("-","");
 await mongoose.connect(uri,{dbName,autoCreate:false,autoIndex:false});
@@ -31,6 +33,11 @@ try {
  const url='http://127.0.0.1:'+server.address().port+'/api/consultations/'+apt;
  const post=async b=>(await fetch(url+"/symptom-decisions",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(b)})).status;
  const read=async()=>{const r=await fetch(url);assert.equal(r.status,200);return (await r.json()).data.symptomReview};
+ if (!dev) {
+   assert.equal(await read(), undefined);
+   assert.equal(await post({}), 404);
+   assert.equal((await fetch(url+"/patient-correction",{method:"POST"})).status,404);
+ } else {
  assert.equal((await read()).history.length,0);
  const data={choice:"not_relevant",reason:"Motif fictif",version:0,confirmed:true};
  for(const invalid of [{reason:"  "},{choice:"fake"},{author:"fake"},{statement:"fake"},{confirmed:false}])assert.equal(await post({...data,...invalid}),400);
@@ -66,6 +73,7 @@ try {
  assert.equal(after.statement,source.statement);
  assert.deepEqual(await db.collection("stagingPatientStatements").findOne({_id:apt}),source);
  assert.equal(await db.collection("patientauditlogs").countDocuments({changedFields:"patientCorrection"}),1);
+ }
  const records=mongoose.models.PatientConsultationNote.collection;
 
  const old={_id:id(),patientId:patient,appointmentId:apt,authorUserId:who,note:"Synthetic original",createdAt:new Date(0)};
@@ -133,8 +141,8 @@ try {
  const prior={_id:legacy._id,appointmentId:apt,patientId:patient,validatorId:who,validator:"testdoctor",
      validatedAt:new Date(1),method:"assisted",confirmed:true,role:"MEDECIN"};
  const priorAdd={...prior,_id:String(legacy._id)+"/1",noteId:legacy._id,number:1,text:"Earlier addition"};
- await db.collection("stagingNoteValidations").insertOne(prior);
- await db.collection("stagingNoteAddenda").insertOne(priorAdd);
+ await collection("Validations").insertOne(prior);
+ await collection("Addenda").insertOne(priorAdd);
  const declare=(number,fields={},target=legacy._id)=>send("/"+target+"/ai-declaration",
      {number,confirmed:true,ai:{...ai,tool:"Chat GPT  SkyDive"},...fields});
  assert.equal(await declare(0),400);
@@ -148,11 +156,11 @@ try {
  assert.equal(await declare(1),409);
  const enriched=(await detail()).notes.find(n=>n._id===String(legacy._id));
  assert.equal(enriched.review.ai.tool,ai.tool);
- const registry=db.collection("stagingNoteAiDeclarations");
+ const registry=collection("AiDeclarations");
  assert.equal((await registry.findOne({noteId:legacy._id,number:null})).tool,"ChatGPT Skydive");
  const previous={...legacy,_id:id()};
  await records.insertOne(previous);
- await db.collection("stagingNoteValidations").insertOne({...prior,_id:previous._id});
+ await collection("Validations").insertOne({...prior,_id:previous._id});
  const raw={_id:String(previous._id)+"/note",noteId:previous._id,patientId:patient,number:null,
      tool:"ChatGPT SkyDive",modelVersion:null,declaredAt:new Date(2),declaredBy:"testdoctor"};
  await registry.insertOne(raw);
@@ -160,15 +168,16 @@ try {
  assert.deepEqual(await registry.findOne({_id:raw._id}),raw);
  console.log("PASS catalog, normalized write, legacy read without mutation, custom tool");
  assert.equal(enriched.addenda[0].ai.modelVersion,"Test-2.1");
- assert.deepEqual(await db.collection("stagingNoteValidations").findOne({_id:legacy._id}),prior);
- assert.deepEqual(await db.collection("stagingNoteAddenda").findOne({_id:priorAdd._id}),priorAdd);
+ assert.deepEqual(await collection("Validations").findOne({_id:legacy._id}),prior);
+ assert.deepEqual(await collection("Addenda").findOne({_id:priorAdd._id}),priorAdd);
  const declarations=await db.collection("patientauditlogs").find({action:"CONSULTATION_AI_DECLARE"}).toArray();
  assert.equal(declarations.length,5);
  assert.ok(!JSON.stringify(declarations).includes(ai.tool));
  console.log("PASS AI attribution, legacy records, unknown model, access, audit, duplicates");
  console.log("PASS addenda, immutable note and validation, concurrent retry, audit");
  console.log("PASS standalone validation, note creation, permissions, rollback, attribution");
- console.log("PASS isolated HTTP, history, audit, access, concurrency, source");
+ if (!dev) assert.equal((await db.db.listCollections().toArray()).some(c=>c.name.startsWith("stagingNote")),false);
+ console.log("PASS isolated HTTP, audit, access, concurrency",process.env.NODE_ENV);
 }finally{
  server?.close();
 
