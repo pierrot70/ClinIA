@@ -1,5 +1,4 @@
 import mongoose from "mongoose";
-import { symptomReview, validateDecision, appendDecision } from "./stagingSymptomDecision.js";
 import { AdminUser } from "../models/AdminUser.js";
 import { Specialist } from "../models/Specialist.js";
 import { Appointment } from "../models/Appointment.js";
@@ -105,8 +104,8 @@ export async function readConsultation(appointmentId, auth, metadata = {}) {
         ...sharedNotes.slice(0, MAX_SHARED_NOTES).map(note => ({ ...note, source: "SHARED", appointmentId: null })),
     ].sort((a, b) => (new Date(a.createdAt).getTime() || 0) - (new Date(b.createdAt).getTime() || 0)
         || String(a._id).localeCompare(String(b._id)));
-    const reviewEnabled = stagingPhysician(auth);
-    if (reviewEnabled && encounterNotes.length) {
+    const reviewEnabled = isPhysician(auth);
+    if (encounterNotes.length) {
         const reviews = await validations().find({
             patientId: patient._id, _id: { $in: encounterNotes.map(n => n._id) },
         }).toArray();
@@ -133,7 +132,7 @@ export async function readConsultation(appointmentId, auth, metadata = {}) {
             const row = byNote.get(String(note._id));
             if (row) {
                 note.addenda = byParent.get(String(note._id)) || [];
-                note.canAppend = appointment.status === "scheduled" && String(note.appointmentId) === appointmentId
+                note.canAppend = reviewEnabled && appointment.status === "scheduled" && String(note.appointmentId) === appointmentId
                     && String(note.authorUserId) === auth.userId && String(row.validatorId) === auth.userId
                     && row.confirmed === true && String(row.appointmentId) === appointmentId;
                 note.review = { method: row.method, validator: row.validator, validatedAt: row.validatedAt };
@@ -142,7 +141,7 @@ export async function readConsultation(appointmentId, auth, metadata = {}) {
                     if (item.method === "assisted") item.ai = declared.get(aiKey(note._id, item.number));
                 }
             } else {
-                note.canValidate = appointment.status === "scheduled" && String(note.appointmentId) === appointmentId
+                note.canValidate = reviewEnabled && appointment.status === "scheduled" && String(note.appointmentId) === appointmentId
                     && String(note.authorUserId) === auth.userId;
             }
         }
@@ -154,7 +153,8 @@ export async function readConsultation(appointmentId, auth, metadata = {}) {
         patient: { _id: patient._id, nom: patient.nom, prenom: patient.prenom },
         appointment, notes: notes.map(n => ({ ...n, author: authorNames.get(String(n.authorUserId)) || String(n.authorUserId) })),
         legacyNote: fullHistory ? patient.secure_request_profile?.clinicalNotes || "" : "",
-        ...await symptomReview({ appointment, patient }, auth),
+        ...process.env.NODE_ENV === "development"
+            ? await (await import("./stagingSymptomDecision.js")).symptomReview({ appointment, patient }, auth) : {},
         ...(reviewEnabled && { reviewRequired: true, aiTools: AI_TOOLS }),
         fullHistory, sharedNotesTruncated,
         canAddNote: appointment.status === "scheduled",
@@ -172,11 +172,15 @@ async function transaction(work) {
     } finally { await session.endSession(); }
 }
 
-const stagingPhysician = auth => process.env.NODE_ENV === "development" && auth?.role === "MEDECIN";
-const validations = () => mongoose.connection.collection("stagingNoteValidations");
+const isPhysician = auth => auth?.role === "MEDECIN";
+// Keep existing development records separate from production. No migration of clinical notes.
+const noteCollection = suffix => mongoose.connection.collection(
+    (process.env.NODE_ENV === "development" ? "stagingNote" : "consultationNote") + suffix
+);
+const validations = () => noteCollection("Validations");
 
 // A physician declaration, never inferred from the text or a configured default model.
-const aiDeclarations = () => mongoose.connection.collection("stagingNoteAiDeclarations");
+const aiDeclarations = () => noteCollection("AiDeclarations");
 const aiKey = (noteId, number) => String(noteId) + "/" + (number ?? "note");
 const identifier = value => typeof value === "string" && value.length <= 100
     && value.trim() === value && /^[\p{L}\p{N}][\p{L}\p{M}\p{N} ._:+()/\-]*$/u.test(value);
@@ -211,7 +215,7 @@ async function insertAI(noteId, number, appointment, patient, ai, auth, metadata
 
 // Older assisted entries can be supplemented once without changing the validated records.
 export async function declareNoteAI(appointmentId, noteId, input, auth, metadata = {}) {
-    if (!stagingPhysician(auth)) fail("FORBIDDEN");
+    if (!isPhysician(auth)) fail("FORBIDDEN");
     if (!id(noteId) || input?.confirmed !== true
         || (input.number !== null && (!Number.isSafeInteger(input.number) || input.number < 1))
         || Object.keys(input).some(key => !["confirmed", "number", "ai"].includes(key))) fail("INVALID_INPUT");
@@ -238,7 +242,7 @@ export async function declareNoteAI(appointmentId, noteId, input, auth, metadata
 }
 
 function checkReview(input, auth) {
-    if (!stagingPhysician(auth)) fail("FORBIDDEN");
+    if (!isPhysician(auth)) fail("FORBIDDEN");
     if (input?.confirmed !== true || !["manual", "assisted"].includes(input.method)
         || Object.keys(input).some(key => !["method", "confirmed", "ai"].includes(key))) fail("INVALID_INPUT");
     if (input.method === "assisted") checkAI(input.ai);
@@ -256,7 +260,7 @@ async function recordValidation(noteId, appointment, patient, input, auth, metad
     await audit("CONSULTATION_NOTE_VALIDATE", patient, auth, metadata, session);
 }
 
-const addenda = () => mongoose.connection.collection("stagingNoteAddenda");
+const addenda = () => noteCollection("Addenda");
 
 export async function addNoteAddendum(appointmentId, noteId, input, auth, metadata = {}) {
     checkReview(input?.review, auth);
@@ -310,7 +314,8 @@ export async function validateExistingNote(appointmentId, noteId, input, auth, m
 }
 
 export async function addConsultationNote(appointmentId, note, auth, metadata = {}) {
-    if (stagingPhysician(auth)) checkReview(metadata.review, auth);
+    if (isPhysician(auth)) checkReview(metadata.review, auth);
+    else if (metadata.review !== undefined) fail("FORBIDDEN");
     if (typeof note !== "string" || !note.trim() || note.length > 20000) fail("INVALID_INPUT");
     return transaction(async (session) => {
         const { patient, appointment } = await access(appointmentId, auth, session);
@@ -320,7 +325,7 @@ export async function addConsultationNote(appointmentId, note, auth, metadata = 
             patientId: patient._id, appointmentId, authorUserId: auth.userId, note: note.trim(),
         }], { session });
         await audit("CONSULTATION_NOTE_CREATE", patient, auth, metadata, session);
-        if (stagingPhysician(auth)) {
+        if (isPhysician(auth)) {
             await recordValidation(entry._id, appointment, patient, metadata.review, auth, metadata, session);
         }
         return { _id: entry._id };
@@ -328,6 +333,8 @@ export async function addConsultationNote(appointmentId, note, auth, metadata = 
 }
 
 export async function addSymptomDecision(appointmentId, input, auth, metadata = {}, correction = false) {
+    if (process.env.NODE_ENV !== "development") fail("FORBIDDEN");
+    const { validateDecision, appendDecision } = await import("./stagingSymptomDecision.js");
     validateDecision(input, auth, correction);
     return transaction(async session => {
         const encounter = await access(appointmentId, auth, session);

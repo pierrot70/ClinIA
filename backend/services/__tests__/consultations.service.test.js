@@ -14,13 +14,15 @@ const specialist = "507f1f77bcf86cd799439012";
 const appointmentId = "507f1f77bcf86cd799439013";
 const patientId = "507f1f77bcf86cd799439014";
 const otherDoctor = "507f1f77bcf86cd799439015";
-const auth = { userId: doctor, role: "MEDECIN" };
+const auth = { userId: doctor, role: "MEDECIN", username: "doctor" };
+const manual = { review: { confirmed: true, method: "manual" } };
+const registry = { find: () => ({ toArray: async () => [] }), findOne: async () => null, insertOne: vi.fn() };
 const session = { withTransaction: vi.fn(async cb => cb()), endSession: vi.fn() };
 const query = data => ({ session: vi.fn().mockReturnThis(), sort: vi.fn().mockReturnThis(), limit: vi.fn().mockReturnThis(), lean: vi.fn().mockResolvedValue(data) });
 let patient;
 let appointment;
 beforeEach(() => {
-    // Keep the default contract independent of the Docker development environment.
+    vi.spyOn(mongoose.connection, "collection").mockReturnValue(registry);
     vi.stubEnv("NODE_ENV", "production");
     vi.spyOn(PatientSharedConsultationNote, "find").mockImplementation(() => query([]));
     patient = { _id: patientId, nom: "Synthetic", prenom: "Patient", ownerUserId: null, secure_request_profile: { clinicalNotes: "Previous history" } };
@@ -44,6 +46,10 @@ beforeEach(() => {
 afterEach(() => { vi.unstubAllEnvs(); vi.restoreAllMocks(); });
 
 describe("consultation authorization and continuity", () => {
+    it("rejects missing validation in production before any write", async () => {
+        await expect(addConsultationNote(appointmentId, "Draft", auth)).rejects.toMatchObject({ code: "INVALID_INPUT" });
+        expect(PatientConsultationNote.create).not.toHaveBeenCalled();
+    });
     it("requires an explicit physician confirmation in staging", async () => {
         vi.stubEnv("NODE_ENV", "development");
         await expect(addConsultationNote(appointmentId, "Draft", auth, {
@@ -94,7 +100,9 @@ describe("consultation authorization and continuity", () => {
         expect(await readConsultation(appointmentId, auth)).toMatchObject({ fullHistory: true, inCare: true });
     });
     it("appends an attributed note, never modifies another note or legacy profile", async () => {
-        await addConsultationNote(appointmentId, " New note ", auth);
+        await addConsultationNote(appointmentId, " New note ", auth, manual);
+        expect(mongoose.connection.collection).toHaveBeenCalledWith("consultationNoteValidations");
+        expect(registry.insertOne).toHaveBeenCalledWith(expect.objectContaining({ validator: "doctor", method: "manual" }), { session });
         expect(PatientConsultationNote.create).toHaveBeenCalledWith([{ patientId, appointmentId, authorUserId: doctor, note: "New note" }], { session });
         expect(Patient.updateOne).toHaveBeenCalledWith({ _id: patientId, archivedAt: null }, { $inc: { __v: 1 } }, { session });
         const audit = PatientAuditLog.create.mock.calls[0][0][0];
@@ -108,7 +116,7 @@ describe("consultation authorization and continuity", () => {
     });
     it("does not append after consultation completion", async () => {
         appointment.status = "completed";
-        await expect(addConsultationNote(appointmentId, "note", auth)).rejects.toMatchObject({ code: "FORBIDDEN" });
+        await expect(addConsultationNote(appointmentId, "note", auth, manual)).rejects.toMatchObject({ code: "FORBIDDEN" });
     });
     it("requires an explicit acceptance and atomically claims only an unassigned patient", async () => {
         await expect(acceptPatientCare(appointmentId, auth)).resolves.toEqual({ accepted: true });
@@ -134,7 +142,7 @@ describe("consultation authorization and continuity", () => {
     });
     it.each([AdminUser, Specialist, Appointment, Patient])("fails closed if authorization changes during a write %#", async model => {
         model.updateOne.mockResolvedValueOnce({ modifiedCount: 0 });
-        await expect(addConsultationNote(appointmentId, "note", auth)).rejects.toMatchObject({ code: "FORBIDDEN" });
+        await expect(addConsultationNote(appointmentId, "note", auth, manual)).rejects.toMatchObject({ code: "FORBIDDEN" });
         expect(PatientConsultationNote.create).not.toHaveBeenCalled();
     });
 });

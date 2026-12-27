@@ -29,7 +29,7 @@ describe("consultation API contract", () => {
     });
 });
 
-it("keeps experimental consultation routes out of production", async () => {
+it("exposes validation and addenda in production without either simulated patient route", async () => {
     vi.stubEnv("NODE_ENV", "production");
     try {
         vi.resetModules();
@@ -37,12 +37,14 @@ it("keeps experimental consultation routes out of production", async () => {
         const posts = production.stack.filter(layer => layer.route?.methods.post);
         expect(posts.map(layer => layer.route.path).sort()).toEqual([
             "/:appointmentId/accept-care", "/:appointmentId/notes",
+            "/:appointmentId/notes/:noteId/addenda", "/:appointmentId/notes/:noteId/ai-declaration",
+            "/:appointmentId/notes/:noteId/validation",
         ]);
         const req = request();
         req.body = { note: "Synthetic", review: { confirmed: true } };
         const layer = posts.find(item => item.route.path === "/:appointmentId/notes");
         await layer.route.stack.at(-1).handle(req, response());
-        expect(services.addConsultationNote.mock.lastCall[3]).not.toHaveProperty("review");
+        expect(services.addConsultationNote.mock.lastCall[3]).toHaveProperty("review", req.body.review);
     } finally {
         vi.unstubAllEnvs();
         vi.resetModules();

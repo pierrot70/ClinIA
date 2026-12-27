@@ -63,6 +63,7 @@ describe("bounded IPS consultation service policy",()=>{
  });
  it("merges retained shared entries only into authorized full history with stable attribution and order",async()=>{
   patient.ownerUserId=foreign;
+  vi.spyOn(mongoose.connection,"collection").mockReturnValue({find:()=>({toArray:async()=>[]})});
   PatientConsultationNote.find.mockReturnValue(query([{_id:"b",note:"Encounter",authorUserId:ips,appointmentId,createdAt:new Date("2026-10-30T13:00:00Z")} ]));
   PatientSharedConsultationNote.find.mockReturnValue(query([{_id:"a",note:"Retained shared",authorUserId:foreign,authorRole:"MEDECIN",authorSpecialty:"Urgentologue",createdAt:new Date("2026-10-30T12:00:00Z")} ]));
   AdminUser.find.mockReturnValue(query([{_id:foreign,username:"SyntheticUrgentologist"},{_id:ips,username:"SyntheticIPS"}]));

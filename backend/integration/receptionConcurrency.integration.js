@@ -698,10 +698,10 @@ describe("8. Explicit reception administrative attendance", () => {
         expect(await PatientConsultationNote.countDocuments()).toBe(0);
         // Exercise the actual physician service, rather than inferring note
         // permissions solely from an unchanged status string.
-        const physician = { userId: String(physicianUsers[0]._id), role: "MEDECIN" };
+        const physician = { userId: String(physicianUsers[0]._id), role: "MEDECIN", username: physicianUsers[0].username };
         for (const row of rows) {
             expect((await readConsultation(String(row._id), physician, { ip: "127.0.0.1" })).canAddNote).toBe(true);
-            expect((await addConsultationNote(String(row._id), "SYNTHETIC_ATTENDANCE_PERMISSION_NOTE", physician, { ip: "127.0.0.1" }))._id).toBeTruthy();
+            expect((await addConsultationNote(String(row._id), "SYNTHETIC_ATTENDANCE_PERMISSION_NOTE", physician, { ip: "127.0.0.1", review: { confirmed: true, method: "manual" } }))._id).toBeTruthy();
         }
         expect(await PatientConsultationNote.countDocuments()).toBe(2);
         const lookup = await request(`/api/reception/patient-lookup?clinic=${clinic}&ramq=${patient(1).num_assurance_maladie}`, { token: tokens[0] });
