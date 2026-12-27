@@ -1,3 +1,4 @@
+import * as stage from "../auth/loginStage.js";
 import bcrypt from "bcryptjs";
 import crypto from "crypto";
 import { hasCurrentAuthVersion } from "../auth/sessionAccess.js";
@@ -940,7 +941,10 @@ export async function login({ username, email, password, req }) {
     // clinician without MFA must not be enrolled into MFA just because they
     // sign in again from another tab or device.  Accounts for which MFA is
     // enabled or required still continue through the MFA challenge below.
-    if (!requiresMfa(user)) {
+    const staged = stage.eligible(user);
+    if (stage.enabled() && stage.mobile() && req.headers?.origin === stage.mobile() && !staged)
+        throw createAuthError("INVALID_CREDENTIALS", "Compte non disponible pour cet essai.");
+    if (!staged && !requiresMfa(user)) {
         return completeAuthenticatedSession(user, ip);
     }
 
@@ -960,6 +964,18 @@ export async function login({ username, email, password, req }) {
     if (user.mfaLockedUntil) {
         user.mfaLockedUntil = null;
         await saveWithCurrentCredentials(user);
+    }
+
+    if (staged) {
+        if (!stage.local(req)) throw createAuthError("INVALID_CREDENTIALS", "Connexion de test locale requise.");
+        if (await stage.recognized(user, req)) {
+            clearMfaChallenge(user);
+            return completeAuthenticatedSession(user, ip, "MFA_LOGIN");
+        }
+        const mfaChallenge = createMfaChallenge(user, "stage-login");
+        await saveWithCurrentCredentials(user);
+        return { mfaRequired:true, mfaEnrollmentRequired:false, mfaChallenge,
+            smsTarget:stage.destination(), authenticator:user.mfaEnabled === true };
     }
 
     if (!user.mfaEnabled) {
@@ -984,7 +1000,18 @@ export async function login({ username, email, password, req }) {
     return { mfaRequired: true, mfaEnrollmentRequired: false, mfaChallenge };
 }
 
-export async function completeMfaLogin({ mfaChallenge, code, req }) {
+export async function sendLoginSms({mfaChallenge, locale, req}) {
+    const challenge = verifyMfaChallenge(mfaChallenge);
+    if (challenge.purpose !== "stage-login" || !stage.local(req)) throw Error("invalid");
+    const user = await AdminUser.findById(challenge.sub).select(
+        "+mfaChallengeId +mfaChallengePurpose +mfaChallengeExpiresAt +mfaChallengeAttempts"
+    );
+    if (!user || !stage.eligible(user) || !hasActiveMfaChallenge(user,challenge) ||
+        user.mfaLockedUntil > new Date()) throw Error("invalid");
+    return stage.sms("send",challenge.jti,undefined,typeof locale === "string" ? locale : undefined);
+}
+
+export async function completeMfaLogin({ mfaChallenge, code, req, res, method, rememberDevice, enroll }) {
     if (typeof mfaChallenge !== "string" || mfaChallenge.length < 32 || typeof code !== "string") {
         throw createAuthError("INVALID_INPUT", "Code MFA invalide.");
     }
@@ -1025,11 +1052,24 @@ export async function completeMfaLogin({ mfaChallenge, code, req }) {
         const session = await completeAuthenticatedSession(user, ip, "MFA_ENROLLED");
         return { ...session, recoveryCodes };
     }
-    if (challenge.purpose !== "mfa-login" || !user.mfaEnabled || !user.mfaSecretEncrypted) throw createAuthError("INVALID_MFA_CHALLENGE", "Verification MFA invalide ou expiree.");
-    const recoveryHash = hashRecoveryCode(code);
-    const recoveryIndex = user.mfaRecoveryCodeHashes.indexOf(recoveryHash);
-    const totpStep = recoveryIndex >= 0 ? null : matchTotpStep(decryptMfaSecret(user.mfaSecretEncrypted), code);
-    const valid = recoveryIndex >= 0 || (totpStep !== null && (user.mfaLastUsedTotpStep == null || totpStep > user.mfaLastUsedTotpStep));
+    const staged = challenge.purpose === "stage-login";
+    if (staged && (!stage.eligible(user) || !stage.local(req) || user.mfaLockedUntil > new Date())) {
+        throw createAuthError("INVALID_MFA_CHALLENGE","Connexion de test expirée.");
+    }
+    const sms = staged && method === "sms";
+    let valid = false, recoveryIndex = -1, totpStep = null;
+    if (sms) {
+        if (/^[0-9]{6}$/.test(code)) {
+            const outcome = await stage.sms("check",challenge.jti,code);
+            valid = outcome.approved === true;
+        }
+    } else {
+        if ((!staged && challenge.purpose !== "mfa-login") || !user.mfaEnabled || !user.mfaSecretEncrypted)
+            throw createAuthError("INVALID_MFA_CHALLENGE", "Verification MFA invalide ou expiree.");
+        recoveryIndex = user.mfaRecoveryCodeHashes.indexOf(hashRecoveryCode(code));
+        totpStep = recoveryIndex >= 0 ? null : matchTotpStep(decryptMfaSecret(user.mfaSecretEncrypted), code);
+        valid = recoveryIndex >= 0 || (totpStep !== null && (user.mfaLastUsedTotpStep == null || totpStep > user.mfaLastUsedTotpStep));
+    }
     if (!valid) {
         const attempt = await recordFailedMfaChallengeAttempt(user, challenge);
         await recordAuthAuditEvent({ action: "MFA_FAILED", outcome: "FAILED", userId: user._id, username: user.username, role: user.role, ip, reason: attempt.exhausted ? "MFA_CHALLENGE_EXHAUSTED" : "INVALID_MFA_CODE" });
@@ -1043,6 +1083,20 @@ export async function completeMfaLogin({ mfaChallenge, code, req }) {
     if (recoveryIndex >= 0) user.mfaRecoveryCodeHashes.splice(recoveryIndex, 1);
     clearMfaChallenge(user);
     await saveWithCurrentCredentials(user);
+    if (sms && enroll === true && !user.mfaEnabled) {
+        const secret = createMfaSecret();
+        user.mfaPendingSecretEncrypted = encryptMfaSecret(secret);
+        user.mfaPendingExpiresAt = new Date(Date.now()+MFA_CHALLENGE_TTL_SECONDS*1000);
+        const next = createMfaChallenge(user,"mfa-enroll");
+        await saveWithCurrentCredentials(user);
+        return {mfaRequired:true,mfaEnrollmentRequired:true,mfaChallenge:next,manualEntryKey:secret,
+            provisioningUri:buildProvisioningUri({secret,username:user.username})};
+    }
+    if (staged && rememberDevice === true && recoveryIndex < 0) {
+        const session = await completeAuthenticatedSession(user,ip,"MFA_LOGIN");
+        await stage.remember(user,req,res);
+        return session;
+    }
     return completeAuthenticatedSession(user, ip, recoveryIndex >= 0 ? "MFA_RECOVERY_CODE_USED" : "MFA_LOGIN");
 }
 

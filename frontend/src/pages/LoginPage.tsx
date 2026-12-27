@@ -1,3 +1,6 @@
+import { UI_LOCALES, normalizeUiLocale } from "../i18n/uiLocales";
+import { localizeAuthUiLabel } from "../i18n/authUiLabels";
+import { stagingMfa } from "../i18n/uiLabels.fr";
 import { userRoleLabel } from "../i18n/userRoleLabels";
 import { useUiLabels } from "../hooks/useUiLabels";
 import { UiMessage } from "../components/i18n/UiMessage";
@@ -11,6 +14,7 @@ import { useHomeI18n } from "../contexts/HomeI18nContext";
 import { useTranslation } from "../hooks/useTranslation";
 import { labels } from "../i18n/uiLabels";
 import {
+    sendStageSms, forgetStageDevice,
     completePasswordRecovery,
     consumeAuthSecurityNotice,
     isPasswordRecoveryAvailable,
@@ -24,6 +28,7 @@ import {
 
 type LoginPageProps = {
     adminOnly?: boolean;
+    loginTest?: boolean;
 };
 
 type RecoveryStep = "request" | "verify" | "complete";
@@ -46,7 +51,20 @@ function useLoginLabel(text: string, translationKey: string) {
     }).translated;
 }
 
-const LoginPage: React.FC<LoginPageProps> = ({ adminOnly = false }) => {
+export function LoginLanguage() {
+    const {locale, setLocaleFromDropdown} = useHomeI18n();
+    const {t} = useUiLabels();
+    const names = ["Français (Canada)", "English (Canada)", "Español", "한국어", "Tiếng Việt", "Norsk", "日本語", "中文", "עברית"];
+    return <label className="flex items-center justify-end gap-2 mb-5 text-sm">
+        {t(stagingMfa.language)}
+        <select className="rounded border bg-white text-gray-900 px-2 py-2" value={normalizeUiLocale(locale)}
+            onChange={event=>void setLocaleFromDropdown(event.target.value)}>
+            {UI_LOCALES.map((value,i)=><option key={value} value={value} lang={value}>{names[i]}</option>)}
+        </select>
+    </label>;
+}
+
+const LoginPage: React.FC<LoginPageProps> = ({ adminOnly = false, loginTest = false }) => {
     const { t } = useUiLabels();
     const [email, setEmail] = useState("");
     const [password, setPassword] = useState("");
@@ -64,6 +82,10 @@ const LoginPage: React.FC<LoginPageProps> = ({ adminOnly = false }) => {
     const [confirmPassword, setConfirmPassword] = useState("");
     const [success, setSuccess] = useState<string | null>(null);
     const [mfaChallenge, setMfaChallenge] = useState<MfaChallenge | null>(null);
+    const [smsSent,setSmsSent]=useState(false);
+    const [totp,setTotp]=useState(false);
+    const [remember,setRemember]=useState(false);
+    const [enroll,setEnroll]=useState(false);
     const [mfaCode, setMfaCode] = useState("");
     const [recoveryCodes, setRecoveryCodes] = useState<string[]>([]);
     const enrollmentCompletionPendingRef = useRef(false);
@@ -142,8 +164,10 @@ const LoginPage: React.FC<LoginPageProps> = ({ adminOnly = false }) => {
         continue: useLoginLabel(loginLabels.mfa.continue, "login.mfa.continue"),
     };
     // Server messages never go to the translation API; only local fallbacks apply.
-    const translatedError = useTranslation({ text: error ?? "", targetLang: locale }).translated;
-    const translatedSuccess = useTranslation({ text: success ?? "", targetLang: locale }).translated;
+    const authError = error ? localizeAuthUiLabel(error, locale) : null;
+    const translatedError = useTranslation({ text: authError ? "" : error ?? "", targetLang: locale }).translated;
+    const authSuccess = success ? localizeAuthUiLabel(success, locale) : null;
+    const translatedSuccess = useTranslation({ text: authSuccess ? "" : success ?? "", targetLang: locale }).translated;
 
     const redirectTarget = useMemo(() => {
         const from = (location.state as { from?: string } | null)?.from;
@@ -187,8 +211,13 @@ const LoginPage: React.FC<LoginPageProps> = ({ adminOnly = false }) => {
         return <Navigate to={redirectTarget} replace />;
     }
 
-    const handleSubmit = async (event: React.FormEvent) => {
+    const handleSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
         event.preventDefault();
+        setSuccess(null);
+        // A password manager can populate the inputs without firing onChange.
+        const fields = new FormData(event.currentTarget);
+        const credentials = {email: String(fields.get("username") ?? email),
+            password: String(fields.get("password") ?? password)};
         if (registerMode && !adminOnly && exceedsNewPasswordByteLimit(password)) {
             setError(labels.auth.passwordPolicy.tooLong);
             return;
@@ -200,7 +229,7 @@ const LoginPage: React.FC<LoginPageProps> = ({ adminOnly = false }) => {
         try {
             const session = registerMode && !adminOnly
                 ? await registerSelf({ email, password, role: registerRole })
-                : await login({ email, password });
+                : await login(credentials);
 
             if (adminOnly && !isAdminRole(session.user.role)) {
                 await logout();
@@ -214,6 +243,7 @@ const LoginPage: React.FC<LoginPageProps> = ({ adminOnly = false }) => {
             navigate(destination, { replace: true });
         } catch (err: unknown) {
             if (err instanceof MfaRequiredError) {
+                setSmsSent(false); setTotp(false); setRemember(false); setEnroll(false);
                 setMfaChallenge(err.challenge);
                 setMfaCode("");
                 return;
@@ -232,6 +262,18 @@ const LoginPage: React.FC<LoginPageProps> = ({ adminOnly = false }) => {
         }
     };
 
+    const smsMode=Boolean(mfaChallenge?.smsTarget && !totp);
+    const requestSms=async()=>{
+        if(!mfaChallenge || loading)return;
+        setLoading(true);setError(null);
+        try{
+            const status=await sendStageSms(mfaChallenge.mfaChallenge, normalizeUiLocale(locale));
+            if(status==="sent"){setSmsSent(true);setMfaCode("");}
+            else setError(status==="busy"?stagingMfa.busy:status==="disabled"?stagingMfa.disabled:
+                status==="unavailable"?stagingMfa.unavailable:stagingMfa.failed);
+        }catch{setError(stagingMfa.failed);}
+        finally{setLoading(false);}
+    };
     const handleMfaSubmit = async (event: React.FormEvent) => {
         event.preventDefault();
         if (!mfaChallenge) return;
@@ -239,7 +281,11 @@ const LoginPage: React.FC<LoginPageProps> = ({ adminOnly = false }) => {
         setError(null);
         enrollmentCompletionPendingRef.current = mfaChallenge.enrollmentRequired;
         try {
-            const result = await completeMfaLogin(mfaChallenge, mfaCode);
+            if(smsMode && !smsSent)return;
+            if(smsMode && !/^[0-9]{6}$/.test(mfaCode)){setError(stagingMfa.digits);return;}
+            const result = await completeMfaLogin(mfaChallenge.smsTarget ? {
+                ...mfaChallenge,method:smsMode?"sms":"totp",rememberDevice:remember,enroll:smsMode&&enroll
+            }:mfaChallenge, mfaCode);
             const from = (location.state as { from?: string } | null)?.from;
             const destination = authenticatedDestination(result.session.user, from);
             mfaDestinationRef.current = destination;
@@ -250,6 +296,9 @@ const LoginPage: React.FC<LoginPageProps> = ({ adminOnly = false }) => {
             }
         } catch (err) {
             enrollmentCompletionPendingRef.current = false;
+            if(err instanceof MfaRequiredError){
+                setMfaChallenge(err.challenge);setMfaCode("");setRemember(false);setEnroll(false);return;
+            }
             if (
                 err instanceof MfaVerificationError &&
                 ["INVALID_MFA_CHALLENGE", "MFA_TEMPORARILY_LOCKED"].includes(err.code)
@@ -263,7 +312,8 @@ const LoginPage: React.FC<LoginPageProps> = ({ adminOnly = false }) => {
                 );
                 return;
             }
-            setError(err instanceof Error ? err.message : loginLabels.errors.loginFailed);
+            setError(err instanceof MfaVerificationError && err.code === "INVALID_MFA_CODE"
+                ? loginLabels.errors.invalidMfaCode : loginLabels.errors.mfaVerificationFailed);
         } finally {
             setLoading(false);
         }
@@ -313,7 +363,7 @@ const LoginPage: React.FC<LoginPageProps> = ({ adminOnly = false }) => {
 
             await completePasswordRecovery(email, recoveryGrant, newPassword);
             resetRecovery();
-            setEmail(email);
+            setPassword("");
             setSuccess(recoveryLabels.passwordChanged);
         } catch (err: unknown) {
             setError(
@@ -328,6 +378,7 @@ const LoginPage: React.FC<LoginPageProps> = ({ adminOnly = false }) => {
 
     return (
         <div className="max-w-md mx-auto px-4 py-12">
+            <LoginLanguage />
             <h1 className="text-2xl font-semibold mb-2 text-gray-900">
                 {adminOnly
                     ? titleAdmin
@@ -389,7 +440,7 @@ const LoginPage: React.FC<LoginPageProps> = ({ adminOnly = false }) => {
                 </div>
             )}
 
-            {!adminOnly && !recoveryMode && (
+            {!loginTest && !adminOnly && !recoveryMode && (
                 <button
                     type="button"
                     onClick={() => setRegisterMode((prev) => !prev)}
@@ -403,13 +454,13 @@ const LoginPage: React.FC<LoginPageProps> = ({ adminOnly = false }) => {
 
             {error && (
                 <div className="mb-4 p-3 rounded bg-red-50 text-red-700 text-sm">
-                    <UiMessage message={translatedError} />
+                    {authError ?? <UiMessage message={translatedError} />}
                 </div>
             )}
 
             {success && (
                 <div className="mb-4 rounded bg-emerald-50 p-3 text-sm text-emerald-700">
-                    {translatedSuccess}
+                    {authSuccess ?? translatedSuccess}
                 </div>
             )}
 
@@ -421,12 +472,30 @@ const LoginPage: React.FC<LoginPageProps> = ({ adminOnly = false }) => {
                     <button type="button" onClick={() => navigate(mfaDestinationRef.current, { replace: true })} className="w-full rounded-lg bg-blue-600 py-2 text-sm font-medium text-white">{mfaLabels.continue}</button>
                 </div>
             ) : mfaChallenge ? (
-                <form onSubmit={handleMfaSubmit} className="space-y-4">
+                <form noValidate={smsMode} onSubmit={handleMfaSubmit} className="space-y-4">
                     <h2 className="text-lg font-semibold text-gray-900">{mfaLabels.title}</h2>
-                    <p className="text-sm text-gray-600">{mfaChallenge.enrollmentRequired ? mfaLabels.enrollmentDescription : mfaLabels.description}</p>
+                    {smsMode ? <div className="rounded-lg bg-teal-50 p-4 text-sm text-teal-950">
+                        <p>{smsSent?t(stagingMfa.smsHelp):t(stagingMfa.target)}</p>
+                        <strong className="block my-2 text-xl"><bdi dir="ltr">{mfaChallenge.smsTarget}</bdi></strong>
+                        <button type="button" disabled={loading} onClick={requestSms} className="w-full rounded-lg bg-teal-700 text-white py-3 disabled:opacity-50">
+                            {smsSent?t(stagingMfa.resend):t(stagingMfa.send)}
+                        </button>
+                        {!loginTest && <a className="block mt-3 underline" href="http://127.0.0.1:5187/" target="_blank" rel="noopener noreferrer">{t(stagingMfa.loginSettings)}</a>}
+                    </div> : <p className="text-sm text-gray-600">{mfaChallenge.enrollmentRequired ? mfaLabels.enrollmentDescription : mfaLabels.description}</p>}
                     {mfaChallenge.enrollmentRequired && mfaChallenge.manualEntryKey && <div className="rounded border bg-gray-50 p-3 text-sm"><strong>{mfaLabels.manualEntryKey}:</strong><br /><code className="break-all">{mfaChallenge.manualEntryKey}</code></div>}
-                    <div><label className="block text-xs font-semibold text-gray-700 mb-1" htmlFor="mfa-code">{mfaLabels.codeLabel}</label><input id="mfa-code" value={mfaCode} onChange={(event) => setMfaCode(event.target.value)} autoComplete="one-time-code" inputMode="numeric" className="w-full border rounded-lg px-3 py-2 text-sm" required /></div>
-                    <button type="submit" disabled={loading} className="w-full rounded-lg bg-blue-600 py-2 text-sm font-medium text-white disabled:opacity-50">{mfaLabels.verify}</button>
+                    {(!smsMode || smsSent) && <>
+                    <div><label className="block text-xs font-semibold text-gray-700 mb-1" htmlFor="mfa-code">{smsMode?t(stagingMfa.code):mfaLabels.codeLabel}</label><input id="mfa-code" maxLength={smsMode?6:undefined} pattern={smsMode?"[0-9]{6}":undefined} value={mfaCode} onChange={(event) => setMfaCode(event.target.value)} autoComplete="one-time-code" inputMode="numeric" className="w-full border rounded-lg px-3 py-2 text-sm" required /></div>
+                    {mfaChallenge.smsTarget && <div className="space-y-3 text-sm">
+                        {!enroll && <><label className="flex gap-2"><input type="checkbox" checked={remember} onChange={e=>setRemember(e.target.checked)}/>{t(stagingMfa.remember)}</label>
+                        <p className="text-xs text-slate-600">{t(stagingMfa.warning)}</p></>}
+                        {!loginTest && smsMode && !mfaChallenge.authenticator && <label className="flex gap-2"><input type="checkbox" checked={enroll} onChange={e=>{setEnroll(e.target.checked);setRemember(false);}}/>{t(stagingMfa.addTotp)}</label>}
+                    </div>}
+                    <button type="submit" disabled={loading} className="w-full rounded-lg bg-blue-600 py-2 text-sm font-medium text-white disabled:opacity-50">{smsMode?t(stagingMfa.continue):mfaLabels.verify}</button>
+                    </>}
+                    {mfaChallenge.smsTarget && <>
+                        {mfaChallenge.authenticator && <button type="button" disabled={loading} className="w-full text-sm text-teal-700" onClick={()=>{setTotp(!totp);setMfaCode("");setError(null);}}>{totp?t(stagingMfa.chooseSms):t(stagingMfa.chooseTotp)}</button>}
+                        <button type="button" disabled={loading} className="w-full text-sm text-gray-600" onClick={()=>{setMfaChallenge(null);setPassword("");setError(null);}}>{t(stagingMfa.retryLogin)}</button>
+                    </>}
                 </form>
             ) : recoveryMode ? (
                 <form onSubmit={handleRecoverySubmit} className="space-y-4">
@@ -525,7 +594,7 @@ const LoginPage: React.FC<LoginPageProps> = ({ adminOnly = false }) => {
                     </button>
                 </form>
             ) : (
-            <form onSubmit={handleSubmit} className="space-y-4">
+            <form key="credentials" onSubmit={handleSubmit} className="space-y-4">
                 <div>
                     <label className="block text-xs font-semibold text-gray-700 mb-1" htmlFor="email">
                         {registerMode && !adminOnly
@@ -533,7 +602,7 @@ const LoginPage: React.FC<LoginPageProps> = ({ adminOnly = false }) => {
                             : identifierLabel}
                     </label>
                     <input
-                        id="email"
+                        id="email" name="username"
                         type={registerMode && !adminOnly ? "email" : "text"}
                         className="w-full border border-slate-300 rounded-lg bg-white px-3 py-2 text-sm text-slate-900"
                         value={email}
@@ -548,7 +617,7 @@ const LoginPage: React.FC<LoginPageProps> = ({ adminOnly = false }) => {
                         {passwordLabel}
                     </label>
                     <input
-                        id="password"
+                        id="password" name="password"
                         type="password"
                         className="w-full border border-slate-300 rounded-lg bg-white px-3 py-2 text-sm text-slate-900"
                         value={password}
@@ -592,7 +661,7 @@ const LoginPage: React.FC<LoginPageProps> = ({ adminOnly = false }) => {
                             ? createAccountLabel
                             : loginActionLabel}
                 </button>
-                {!registerMode && (
+                {!loginTest && !registerMode && (
                     <div className="space-y-2 text-center">
                         <button
                             type="button"
@@ -607,6 +676,15 @@ const LoginPage: React.FC<LoginPageProps> = ({ adminOnly = false }) => {
                         >
                             {forgotPasswordLabel}
                         </button>
+                        {import.meta.env.DEV && window.location.port === "5174" && (
+                            <div className="space-y-2">
+                                <a className="block text-sm text-teal-700 underline" href="http://127.0.0.1:5187/" target="_blank" rel="noopener noreferrer">{t(stagingMfa.loginSettings)}</a>
+                                <button type="button" className="text-xs text-slate-600 underline" onClick={async()=>{
+                                    if(await forgetStageDevice().catch(()=>false))setSuccess(stagingMfa.forgotten);
+                                    else setError(stagingMfa.failed);
+                                }}>{t(stagingMfa.forgotLogin)}</button>
+                            </div>
+                        )}
                         {!passwordRecoveryAvailable && (
                             <p className="text-sm text-slate-600">
                                 {recoveryUnavailableLabel}

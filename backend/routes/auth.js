@@ -1,3 +1,4 @@
+import * as stage from "../auth/loginStage.js";
 import express from "express";
 
 import {
@@ -24,6 +25,7 @@ import {
     resetUserPassword,
     completeForcedPasswordChange,
     completeMfaLogin,
+    sendLoginSms,
     refresh,
     setUserActiveStatus,
     updateUser,
@@ -186,13 +188,27 @@ router.post("/login", loginLimiter, async (req, res) => {
     }
 });
 
+if (stage.enabled()) {
+    router.post("/login/forget", enforceSensitiveAuthOrigin, stage.forget);
+    router.post("/login/sms", enforceSensitiveAuthOrigin, loginLimiter, async (req,res) => {
+        try {
+            const result = await sendLoginSms({mfaChallenge:req.body?.mfaChallenge,locale:req.body?.locale,req});
+            if (result.sent === true) return res.json({sent:true});
+            return res.status(409).json({error:result.error || "failed"});
+        } catch {
+            return res.status(400).json({error:"failed"});
+        }
+    });
+}
+
 router.post("/login/mfa", loginLimiter, async (req, res) => {
     try {
         const data = await completeMfaLogin({
             mfaChallenge: req.body?.mfaChallenge,
             code: req.body?.code,
-            req,
+            req, ...(stage.enabled() && req.body?.method ? { res, method:req.body?.method, rememberDevice:req.body?.rememberDevice, enroll:req.body?.enroll } : {})
         });
+        if(data.mfaRequired) return res.status(202).json({data});
         res.cookie(REFRESH_TOKEN_COOKIE_NAME, data.refreshToken, getRefreshCookieOptions(req));
         return res.status(200).json({ data: { ...data, refreshToken: undefined }, meta: { source: "real", model: "auth" } });
     } catch (err) {

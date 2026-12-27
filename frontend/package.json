@@ -8,6 +8,7 @@
     "build": "vite build",
     "preview": "vite preview",
     "lint": "echo \"no lint configured\"",
+    "pretest": "node --test staging-mfa/test.mjs staging-mfa/gateway.node.mjs",
     "test": "vitest run",
     "typecheck": "tsc --noEmit"
   },

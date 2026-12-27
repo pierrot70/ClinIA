@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MemoryRouter } from "react-router-dom";
 import { HomeI18nContext } from "../contexts/HomeI18nContext";
@@ -39,8 +39,9 @@ describe("registration role display names", () => {
         for (const [index, name] of names.entries()) {
             expect(screen.getByRole("option", { name })).toHaveValue(["MEDECIN", "USER", "ADMIN", "SUPERADMIN"][index]);
         }
-        expect(screen.getAllByRole("option")).toHaveLength(4);
-        expect(screen.getAllByRole("option").some(option=>option.getAttribute("value")==="IPS")).toBe(false);
+        const roles = within(document.querySelector<HTMLSelectElement>("#register-role")!);
+        expect(roles.getAllByRole("option")).toHaveLength(4);
+        expect(roles.getAllByRole("option").some(option=>option.getAttribute("value")==="IPS")).toBe(false);
         expect(auth.registerSelf).not.toHaveBeenCalled();
     });
 

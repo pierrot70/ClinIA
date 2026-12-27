@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MemoryRouter } from "react-router-dom";
 import { HomeI18nContext } from "../contexts/HomeI18nContext";
@@ -80,5 +80,32 @@ describe("invalid credentials login UI", () => {
         expect(await screen.findByText(getLocalUiTranslation(UI_LABELS_FR.generalUi.error, "es")!)).toBeInTheDocument();
         expect(screen.queryByText("Credenciales incorrectas.")).not.toBeInTheDocument();
         expect(screen.queryByText("Synthetic unknown server failure")).not.toBeInTheDocument();
+    });
+    it("clears stale credentials after recovery and submits the displayed autofill value", async () => {
+        fetchMock.mockImplementation(async (url:string) => url.endsWith("/login") ? response() :
+            new Response(JSON.stringify({data:{passwordRecoveryAvailable:true,recoveryGrant:"synthetic"}}),{status:200}));
+        const {container}=render(<Page locale="en-CA" />);
+        const change=(id:string,value:string)=>fireEvent.change(container.querySelector("#"+id)!,{target:{value}});
+        const send=()=>fireEvent.submit(container.querySelector("form")!);
+        change("email","example@example.test");
+        change("password","old-password");
+        const forgot=await screen.findByRole("button",{name:/forgot/i});
+        await waitFor(()=>expect(forgot).toBeEnabled());
+        fireEvent.click(forgot);
+        send();
+        await waitFor(()=>expect(container.querySelector("#recovery-code")).toBeTruthy());
+        change("recovery-code","123456");send();
+        await waitFor(()=>expect(container.querySelector("#recovery-new-password")).toBeTruthy());
+        change("recovery-new-password","NewSynthetic!2345");
+        change("recovery-confirm-password","NewSynthetic!2345");send();
+        const success=await screen.findByText(/Password changed/i);
+        const password=container.querySelector<HTMLInputElement>("#password")!;
+        expect(password.value).toBe("");
+        password.value="new-autofilled-password";
+        send();
+        expect(await screen.findByText("Invalid credentials.")).toBeInTheDocument();
+        expect(success).not.toBeInTheDocument();
+        const call=fetchMock.mock.calls.find(([url])=>url.endsWith("/login"));
+        expect(JSON.parse(call![1].body).password).toBe("new-autofilled-password");
     });
 });

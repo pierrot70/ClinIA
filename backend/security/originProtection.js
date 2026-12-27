@@ -1,3 +1,4 @@
+import {mobile} from "../auth/loginStage.js";
 const DEFAULT_ALLOWED_ORIGINS = [
     "http://localhost:3000",
     "http://localhost:5173",
@@ -68,6 +69,7 @@ export function getAllowedOriginsFromEnv(env = process.env) {
         .map((origin) => normalizeOrigin(origin))
         .filter(Boolean);
 
+    if (env === process.env && env.NODE_ENV === "development" && mobile() && configuredOrigins.length) configuredOrigins.push(mobile());
     if (configuredOrigins.length > 0) {
         return new Set(configuredOrigins);
     }

@@ -1660,3 +1660,71 @@ describe("auth service", () => {
         })).rejects.toMatchObject({ code: "INVALID_MFA_CHALLENGE" });
     });
 });
+
+it("links staged SMS to the password challenge and never accepts a demo code or replay", async () => {
+    const stage = await import("../../auth/loginStage.js");
+    const {sendLoginSms}=await import("../auth.js");
+    const user=buildUser({role:"SUPERADMIN"});
+    const req={headers:{origin:"http://localhost:5174"},ip:"127.0.0.1"};
+    const credentials={email:"admin@example.com",password:"password123",req};
+    const mfaChallenge="s".repeat(64);
+    const eligible=vi.spyOn(stage,"eligible").mockReturnValue(true);
+    const destination=vi.spyOn(stage,"destination").mockReturnValue("••• 0123");
+    const recognized=vi.spyOn(stage,"recognized").mockResolvedValue(false);
+    const remember=vi.spyOn(stage,"remember").mockResolvedValue(undefined);
+    const sms=vi.spyOn(stage,"sms").mockResolvedValueOnce({sent:true}).mockResolvedValueOnce({approved:true});
+    try {
+        mockFindOne.mockResolvedValue(user);
+        mockFindById.mockReturnValue({select:vi.fn().mockResolvedValue(user)});
+        compare.mockResolvedValue(true);
+        sign.mockReturnValueOnce(mfaChallenge).mockReturnValue("access-token");
+        const first=await login(credentials);
+        expect(first).toMatchObject({mfaRequired:true,smsTarget:"••• 0123",mfaChallenge});
+        expect(first.accessToken).toBeUndefined();
+        const jti=user.mfaChallengeId;
+        verify.mockReturnValue({sub:user._id,purpose:"stage-login",jti});
+        await sendLoginSms({mfaChallenge,locale:"es",req});
+        expect(sms).toHaveBeenCalledWith("send",jti,undefined,"es");
+        const input={mfaChallenge,code:"123456",method:"sms",rememberDevice:true,req,res:{}};
+        await expect(completeMfaLogin({...input,method:"local"})).rejects.toMatchObject({code:"INVALID_MFA_CHALLENGE"});
+        expect(remember).not.toHaveBeenCalled();
+        mockFindOneAndUpdate.mockResolvedValue(user);
+        expect((await completeMfaLogin(input)).accessToken).toBe("access-token");
+        expect(sms).toHaveBeenCalledWith("check",jti,"123456");
+        expect(remember).toHaveBeenCalledOnce();
+        await expect(completeMfaLogin(input)).rejects.toMatchObject({code:"INVALID_MFA_CHALLENGE"});
+        recognized.mockResolvedValue(true);
+        expect((await login(credentials)).accessToken).toBe("access-token");
+        compare.mockResolvedValue(false);
+        await expect(login(credentials)).rejects.toMatchObject({code:"INVALID_CREDENTIALS"});
+        expect(sms).toHaveBeenCalledTimes(2);
+    } finally {
+        for(const spy of [eligible,destination,recognized,remember,sms])spy.mockRestore();
+    }
+});
+
+it("requires production Superadmin TOTP even with staging device recognition", async () => {
+    const stage = await import("../../auth/loginStage.js");
+    const recognized = vi.spyOn(stage, "recognized").mockResolvedValue(true);
+    const sms = vi.spyOn(stage, "sms");
+    vi.stubEnv("NODE_ENV", "production");
+    try {
+        const user = buildUser({ role: "SUPERADMIN", mfaEnabled: true, mfaRequired: false,
+            mfaSecretEncrypted: "encrypted:mfa-secret" });
+        mockFindOne.mockResolvedValue(user);
+        compare.mockResolvedValue(true);
+        sign.mockReturnValue("mfa-challenge-token");
+        const req = { headers: { cookie: "__Host-ClinIAStageLogin=" + "a".repeat(64) }, ip: "127.0.0.1" };
+        const result = await login({email:"admin@example.com", password:"password123", req});
+        expect(result).toMatchObject({mfaRequired:true, mfaEnrollmentRequired:false});
+        expect(user.mfaChallengePurpose).toBe("mfa-login");
+        expect(result).not.toHaveProperty("smsTarget");
+        expect(result).not.toHaveProperty("accessToken");
+        expect(recognized).not.toHaveBeenCalled();
+        expect(sms).not.toHaveBeenCalled();
+    } finally {
+        recognized.mockRestore();
+        sms.mockRestore();
+        vi.unstubAllEnvs();
+    }
+});

@@ -55,6 +55,11 @@ export interface AuthSession {
 }
 
 export type MfaChallenge = {
+    smsTarget?: string;
+    authenticator?: boolean;
+    method?: "sms" | "totp";
+    rememberDevice?: boolean;
+    enroll?: boolean;
     mfaChallenge: string;
     enrollmentRequired: boolean;
     manualEntryKey?: string;
@@ -124,6 +129,8 @@ type LoginApiResponse = {
             mfaLockedUntil?: string;
         };
     message?: string;
+    smsTarget?: string;
+    authenticator?: boolean;
     mfaRequired?: boolean;
     mfaEnrollmentRequired?: boolean;
     mfaChallenge?: string;
@@ -424,6 +431,7 @@ async function loginWithAuthApi(credentials: LoginCredentials): Promise<AuthSess
     if (response.status === 202 && payload.mfaRequired === true && typeof payload.mfaChallenge === "string") {
         throw new MfaRequiredError({
             mfaChallenge: payload.mfaChallenge,
+            ...(typeof payload.smsTarget === "string" ? {smsTarget:payload.smsTarget,authenticator:payload.authenticator===true} : {}),
             enrollmentRequired: payload.mfaEnrollmentRequired === true,
             manualEntryKey: typeof payload.manualEntryKey === "string" ? payload.manualEntryKey : undefined,
             provisioningUri: typeof payload.provisioningUri === "string" ? payload.provisioningUri : undefined,
@@ -436,9 +444,28 @@ async function loginWithAuthApi(credentials: LoginCredentials): Promise<AuthSess
     return normalizeSessionFromResponse(data);
 }
 
+export async function sendStageSms(mfaChallenge:string, locale: import("../i18n/uiLocales").UiLocale) {
+    const response=await postJson("/api/auth/login/sms",{mfaChallenge,locale});
+    const result=await response.json();
+    return response.ok && result.sent===true ? "sent" : result.error;
+}
+export async function forgetStageDevice(){
+    return (await postJson("/api/auth/login/forget",{})).ok;
+}
+
 export async function completeMfaLogin(challenge: MfaChallenge, code: string): Promise<{ session: AuthSession; recoveryCodes: string[] }> {
-    const response = await postJson("/api/auth/login/mfa", { mfaChallenge: challenge.mfaChallenge, code });
+    const response = await postJson("/api/auth/login/mfa", {
+        mfaChallenge: challenge.mfaChallenge, code,
+        ...(challenge.smsTarget ? {method:challenge.method,rememberDevice:challenge.rememberDevice,enroll:challenge.enroll} : {})
+    });
     const data = await safeJson(response);
+    if(response.status===202){
+        const next=getResponsePayload(data);
+        if(next.mfaEnrollmentRequired && next.mfaChallenge) throw new MfaRequiredError({
+            enrollmentRequired:true,mfaChallenge:next.mfaChallenge,manualEntryKey:next.manualEntryKey,provisioningUri:next.provisioningUri
+        });
+        throw new Error("MFA");
+    }
     if (!response.ok) {
         const payload = getResponsePayload(data);
         const code =

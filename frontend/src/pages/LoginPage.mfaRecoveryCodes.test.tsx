@@ -6,7 +6,7 @@ import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { MfaRequiredError, MfaVerificationError } from "../services/authService";
 import { UI_LOCALES } from "../i18n/uiLocales";
 import { getLocalUiTranslation } from "../i18n/localUiTranslations";
-import { UI_LABELS_FR } from "../i18n/uiLabels.fr";
+import { UI_LABELS_FR, stagingMfa } from "../i18n/uiLabels.fr";
 import { HomeI18nContext } from "../contexts/HomeI18nContext";
 
 const language = vi.hoisted(() => ({ locale: "fr" }));
@@ -29,15 +29,6 @@ vi.mock("../hooks/useAuth", () => ({
     }),
 }));
 
-vi.mock("../contexts/HomeI18nContext", async () => {
-    const actual = await vi.importActual<typeof import("../contexts/HomeI18nContext")>(
-        "../contexts/HomeI18nContext"
-    );
-    return {
-        ...actual,
-        useHomeI18n: () => ({ locale: language.locale }),
-    };
-});
 
 import LoginPage from "./LoginPage";
 
@@ -75,6 +66,87 @@ describe("LoginPage MFA recovery codes", () => {
                 recoveryCodes: ["RECOVERY-ONE", "RECOVERY-TWO"],
             };
         });
+    });
+
+    it.each(UI_LOCALES)("renders SMS actions, errors and device choice in %s",async locale=>{
+        language.locale=locale;
+        const translated=(source:string)=>getLocalUiTranslation(source,locale)!;
+        const api=await import("../services/authService");
+        const send=vi.spyOn(api,"sendStageSms").mockResolvedValueOnce("disabled").mockResolvedValueOnce("sent").mockResolvedValueOnce("busy");
+        try {
+            auth.login.mockRejectedValueOnce(new MfaRequiredError({mfaChallenge:"test",smsTarget:"••• 0123",enrollmentRequired:false}));
+            render(<MemoryRouter><LoginPage /></MemoryRouter>);
+            expect(screen.getByRole("combobox")).toHaveValue(locale);
+            fireEvent.submit(document.querySelector("form")!);
+            const button=await screen.findByText(translated(stagingMfa.send));
+            expect(screen.getByText(translated(stagingMfa.target))).toBeInTheDocument();
+            fireEvent.click(button);
+            expect(await screen.findByText(translated(stagingMfa.disabled))).toBeInTheDocument();
+            fireEvent.click(button);
+            const field=await screen.findByLabelText(translated(stagingMfa.code));
+            expect(screen.getByLabelText(translated(stagingMfa.remember))).not.toBeChecked();
+            expect(screen.getByText(translated(stagingMfa.warning))).toBeInTheDocument();
+            expect(screen.getByText(translated(stagingMfa.addTotp))).toBeInTheDocument();
+            fireEvent.click(screen.getByText(translated(stagingMfa.resend)));
+            expect(send).toHaveBeenLastCalledWith("test",locale);
+            expect(await screen.findByText(translated(stagingMfa.busy))).toBeInTheDocument();
+            fireEvent.submit(document.querySelector("form")!);
+            expect(await screen.findByText(translated(stagingMfa.digits))).toBeInTheDocument();
+            fireEvent.change(field,{target:{value:"123456"}});
+            auth.completeMfaLogin.mockRejectedValueOnce(new MfaVerificationError("INVALID_MFA_CHALLENGE","expired"));
+            fireEvent.submit(document.querySelector("form")!);
+            expect(await screen.findByText(translated(UI_LABELS_FR.loginPage.mfa.challengeExpiredRestart))).toBeInTheDocument();
+        }finally{send.mockRestore();}
+    });
+
+    it("keeps the SMS challenge when switching from French to English",async()=>{
+        const api=await import("../services/authService");
+        const send=vi.spyOn(api,"sendStageSms").mockResolvedValue("sent");
+        try{
+            auth.login.mockRejectedValueOnce(new MfaRequiredError({mfaChallenge:"test",smsTarget:"••• 0123",enrollmentRequired:false}));
+            function TestLocale(){
+                const [locale,setLocale]=React.useState("fr-CA");
+                return <HomeI18nContext.Provider value={{locale,setLocaleFromDropdown:async(value:string)=>{
+                    language.locale=value;setLocale(value);
+                }} as any}><MemoryRouter><LoginPage loginTest/></MemoryRouter></HomeI18nContext.Provider>;
+            }
+            render(<TestLocale/>);
+            fireEvent.submit(document.querySelector("form")!);
+            fireEvent.click(await screen.findByText("Demander un code"));
+            fireEvent.change(await screen.findByLabelText("Code de validation"),{target:{value:"123"}});
+            fireEvent.submit(document.querySelector("form")!);
+            expect(await screen.findByText(stagingMfa.digits)).toBeInTheDocument();
+            fireEvent.change(screen.getByRole("combobox"),{target:{value:"en-CA"}});
+            expect(await screen.findByLabelText("Verification code")).toHaveValue("123");
+            expect(screen.getByText("Enter the six-digit code.")).toBeInTheDocument();
+            expect(screen.queryByText(stagingMfa.digits)).not.toBeInTheDocument();
+            expect(send).toHaveBeenCalledOnce();
+            expect(send).toHaveBeenCalledWith("test","fr-CA");
+            fireEvent.click(screen.getByText("Resend code"));
+            await waitFor(()=>expect(send).toHaveBeenLastCalledWith("test","en-CA"));
+            await waitFor(()=>expect(screen.getByLabelText("Verification code")).toHaveValue(""));
+        }finally{send.mockRestore();}
+    });
+
+    it("offers SMS after password and requires explicit device opt-in",async()=>{
+        const api=await import("../services/authService");
+        const send=vi.spyOn(api,"sendStageSms").mockResolvedValue("sent");
+        try{
+            auth.login.mockRejectedValueOnce(new MfaRequiredError({mfaChallenge:"test",smsTarget:"••• 0123",enrollmentRequired:false}));
+            render(<MemoryRouter><LoginPage /></MemoryRouter>);
+            fireEvent.submit(document.querySelector("form")!);
+            fireEvent.click(await screen.findByText("Demander un code"));
+            const field=await screen.findByLabelText("Code de validation");
+            expect(send).toHaveBeenCalledWith("test","fr-CA");
+            expect(field).toHaveAttribute("autocomplete","one-time-code");
+            const trust=screen.getByLabelText(/Ne plus demander/);
+            expect(trust).not.toBeChecked();
+            fireEvent.click(trust);
+            fireEvent.change(field,{target:{value:"123456"}});
+            auth.completeMfaLogin.mockRejectedValueOnce(new Error("test"));
+            fireEvent.submit(document.querySelector("form")!);
+            await waitFor(()=>expect(auth.completeMfaLogin).toHaveBeenCalledWith(expect.objectContaining({method:"sms",rememberDevice:true}),"123456"));
+        } finally {send.mockRestore();}
     });
 
     it.each(UI_LOCALES)("renders credential and MFA error states in %s with mocked authentication", async locale => {
