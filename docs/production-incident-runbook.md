@@ -1251,6 +1251,39 @@ The local file and the object read back from S3 had the same size and SHA-256 di
 
 Job log on `clinia-coolify` — `/var/log/clinia/mongo-backup-20261129-051501.log`.
 
+### New York backup restored on the Lenovo on 2027-01-01
+
+**Result — passed.** ClinIA `a8fac3c` started against the restored database in
+Docker Desktop on the Lenovo. DigitalOcean Spaces in New York (`nyc3`) supplied
+the backup through read-only access. No production application, database or
+container was changed or restarted.
+
+| Encrypted archive | SHA-256 verified before decryption |
+| --- | --- |
+| `clinia-prod-20270101-051502.archive.gz.age` | `93d696a6c7e872d6151ae51336660ef9c72a09a0d80e8d88fac1952a8f3d7cee` |
+
+1. **Restore.** The decrypted backup matched the manifest with 7,522 documents
+   across 38 collections, including 27 patient records. All three critical
+   indexes passed validation.
+2. **Restart.** After correcting read permissions on the local Nginx configuration,
+   the frontend and API were stopped and started again with the restored MongoDB
+   instance still running. The readiness check returned HTTP 200. An unauthenticated
+   request for the patient list returned HTTP 401.
+3. **Chrome.** A temporary physician account signed in and listed only the two
+   restored fictitious records assigned to it in the local copy. Identifying
+   fields were masked for the test. Both forms opened with the expected names.
+   After a page refresh, the session stayed active and both records remained
+   visible. The physician signed out without saving changes to either form.
+4. **Cleanup.** The local relay was closed and the three test containers, temporary
+   database, test images and downloaded backup files were removed.
+
+The header displayed `PROD - REMOTE` because the local hostname
+`reprise-a8fac3ce.localhost` did not match the header's list of loopback names.
+All three containers shared an isolated network with no published ports.
+Chrome reached the test through a loopback-only relay. This exercise covered
+local recovery, sign-in and record display. Production credentials, MFA and
+live failover were outside its scope.
+
 ### Encrypted backup restoration policy
 
 The private `age` identity stays on the offline backup-key workstation. During
