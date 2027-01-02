@@ -24,10 +24,10 @@ describe("validation report contract", () => {
         expect((await readImageRevision(file)).commit).toBeNull();
         expect(() => buildRevision("44507d0")).toThrow();
     });
-    it.each([9, 13, 14, 15, 16, 17, 18, 19])("requires the full walk-in suite including all four late arrival cases when older evidence contains %i cases", legacyCount => {
-        expect(EXPECTED).toEqual([20, 1, 4, 1, 4, 8, 3]);
+    it.each([9, 13, 14, 15, 16, 17, 18, 19, 20])("requires the full walk-in suite including late arrivals and invalid scheduling input when older evidence contains %i cases", legacyCount => {
+        expect(EXPECTED).toEqual([21, 1, 4, 1, 4, 8, 3]);
         const current = fixture();
-        expect(current.cases).toHaveLength(41);
+        expect(current.cases).toHaveLength(42);
         const legacy = { ...current, cases: current.cases.filter(c => c.point !== 0 || c.index <= legacyCount) };
         expect(summary(legacy, legacy.commit)).toMatchObject({ passed: false, correspondence: "match" });
         expect(summary(current, current.commit)).toMatchObject({ passed: true, correspondence: "match" });
@@ -68,7 +68,7 @@ describe("validation report contract", () => {
         const bundle = JSON.parse(evidenceBundle(r));
         for (const entry of Object.values(bundle.files)) expect(sha256(Buffer.from(entry.content, "base64"))).toBe(entry.sha256);
         expect(Buffer.from(bundle.files["report.json"].content, "base64")).toEqual(reportBytes(r));
-        expect(Buffer.from(bundle.files["results.junit.xml"].content, "base64").toString()).toContain('tests="41"');
+        expect(Buffer.from(bundle.files["results.junit.xml"].content, "base64").toString()).toContain('tests="42"');
     });
     it("reads only schema-valid regular archives, excluding symlinks and mismatched identifiers", async () => {
         dir = await mkdtemp(path.join(tmpdir(), "clinia-report-test-")); vi.stubEnv("CLINIA_VALIDATION_REPORT_DIR", dir);
