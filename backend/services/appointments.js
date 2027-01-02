@@ -5,6 +5,7 @@ import { AppointmentCoordinationRequest } from "../models/AppointmentCoordinatio
 import { Specialist } from "../models/Specialist.js";
 import { Patient } from "../models/Patient.js";
 import { Clinique } from "../models/Clinique.js";
+import { assertSchedulingDate, isSchedulingId } from "../domain/schedulingInputs.js";
 import mongoose from "mongoose";
 import { IPS_SPECIALTY, isUrgentologist, URGENTOLOGIST_DAILY_LIMIT } from "../domain/specialties.js";
 import { countUrgentologistConsultations, reserveUrgentologistCapacity } from "./urgentologistCapacity.js";
@@ -188,6 +189,7 @@ export async function createAppointment(
         };
     }
 
+    assertSchedulingDate(dto.date);
     if (!isQuarterHourTime(dto.time)) {
         throw {
             code: "INVALID_TIME",
@@ -633,6 +635,10 @@ export async function rescheduleAppointment(id, schedule, authUser, { session = 
     if (!date || !time) {
         throw { code: "INVALID_INPUT", message: "Les champs 'date' et 'time' sont requis." };
     }
+    assertSchedulingDate(date);
+    if (!isQuarterHourTime(time)) {
+        throw { code: "INVALID_TIME", message: "Le créneau doit être aligné sur 15 minutes." };
+    }
     const targetClinique = clinique || (appointment.clinique ? String(appointment.clinique) : undefined);
     if (
         date === appointment.date &&
@@ -706,6 +712,7 @@ export async function updateAppointmentSchedule(id, { date, time, clinique }, au
         };
     }
 
+    assertSchedulingDate(date);
     if (!isQuarterHourTime(time)) {
         throw {
             code: "INVALID_TIME",
@@ -763,8 +770,8 @@ export async function updateAppointmentSchedule(id, { date, time, clinique }, au
         const conflictQuery = Appointment.findOne({
             _id: { $ne: appointment._id },
             specialist: appointment.specialist,
-            date,
-            time,
+            date: { $eq: date },
+            time: { $eq: time },
             status: { $in: ["scheduled", "completed"] },
         });
         return typeof conflictQuery?.lean === "function"
@@ -1387,7 +1394,7 @@ export async function findNextAvailableRescheduleSlot(id, authUser) {
 }
 
 function isQuarterHourTime(value) {
-    return /^([01]\d|2[0-3]):(00|15|30|45)$/.test(value || "");
+    return typeof value === "string" && /^([01]\d|2[0-3]):(00|15|30|45)$/.test(value);
 }
 
 async function getSpecialistAvailableTimes(
@@ -1557,6 +1564,7 @@ async function slotsForAssignedAppointment(appointment, practitioner, date, clin
 }
 
 export async function getAvailableSlotSchedule(specialist, date, options = {}) {
+    assertSchedulingDate(date);
     const { authUser, excludeAppointmentId, patient, clinique, now } = options;
     if (!authUser || excludeAppointmentId == null) return calculateSlotSchedule(specialist, date, options);
 
@@ -1586,19 +1594,9 @@ async function calculateSlotSchedule(
         now = new Date(),
     } = {}
 ) {
-    if (!specialist || !date) {
-        throw {
-            code: "INVALID_INPUT",
-            message:
-                "Spécialiste et date sont requis pour les créneaux.",
-        };
-    }
-
-    if (!mongoose.Types.ObjectId.isValid(specialist)) {
-        throw {
-            code: "INVALID_INPUT",
-            message: "Identifiant de spécialiste invalide.",
-        };
+    if (!isSchedulingId(specialist) || (patient != null && !isSchedulingId(patient)) ||
+        (excludeAppointmentId != null && !isSchedulingId(excludeAppointmentId))) {
+        throw { code: "INVALID_INPUT", message: "Identifiant invalide pour les créneaux." };
     }
 
     if (isSchedulingDatePast(date, now)) {
@@ -1609,18 +1607,10 @@ async function calculateSlotSchedule(
         };
     }
 
-
     let latestPatientTime = null;
     let existingAppointmentTimes = [];
     if (patient) {
-        if (!mongoose.Types.ObjectId.isValid(patient)) {
-            if (authUser) {
-                throw {
-                    code: "INVALID_INPUT",
-                    message: "Identifiant patient invalide.",
-                };
-            }
-        } else if (authUser) {
+        if (authUser) {
             const patientExists = await Patient.exists({
                 _id: patient,
                 ...buildOwnerScope(authUser),
@@ -1634,34 +1624,32 @@ async function calculateSlotSchedule(
             }
         }
 
-        if (mongoose.Types.ObjectId.isValid(patient)) {
-            const patientAppointmentsQuery = {
-                patient,
-                specialist,
-                date,
-                status: "scheduled",
-            };
-            if (excludeAppointmentId) {
-                patientAppointmentsQuery._id = { $ne: excludeAppointmentId };
-            }
-
-            const patientAppointments = await readWithSession(Appointment.find(
-                patientAppointmentsQuery,
-                { time: 1, _id: 0 }
-            ), session).lean();
-
-            existingAppointmentTimes = patientAppointments
-                .map((appointment) => appointment.time)
-                .sort();
-
-            latestPatientTime = existingAppointmentTimes.reduce(
-                (latest, appointment) =>
-                    !latest || appointment > latest
-                        ? appointment
-                        : latest,
-                null
-            );
+        const patientAppointmentsQuery = {
+            patient: { $eq: patient },
+            specialist: { $eq: specialist },
+            date: { $eq: date },
+            status: "scheduled",
+        };
+        if (excludeAppointmentId) {
+            patientAppointmentsQuery._id = { $ne: excludeAppointmentId };
         }
+
+        const patientAppointments = await readWithSession(Appointment.find(
+            patientAppointmentsQuery,
+            { time: 1, _id: 0 }
+        ), session).lean();
+
+        existingAppointmentTimes = patientAppointments
+            .map((appointment) => appointment.time)
+            .sort();
+
+        latestPatientTime = existingAppointmentTimes.reduce(
+            (latest, appointment) =>
+                !latest || appointment > latest
+                    ? appointment
+                    : latest,
+            null
+        );
     }
 
     const maximumAppointmentsReached = existingAppointmentTimes.length >= 2;
@@ -1692,7 +1680,9 @@ async function calculateSlotSchedule(
     // A completed encounter consumed this physician's time. Closing it must
     // never make the configured slot bookable again, including future test dates.
     // Keep this separate from the daily limit, which counts scheduled visits.
-    const bookedQuery = { specialist, date, status: { $in: ["scheduled", "completed"] } };
+    const bookedQuery = {
+        specialist: { $eq: specialist }, date: { $eq: date }, status: { $in: ["scheduled", "completed"] },
+    };
     if (excludeAppointmentId) {
         bookedQuery._id = { $ne: excludeAppointmentId };
     }

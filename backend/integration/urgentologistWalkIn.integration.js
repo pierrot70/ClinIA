@@ -379,6 +379,34 @@ it("reveals only the consented callback coordinate when a local WalkIn slot beco
     expect((await request(path)).status).toBe(403);
 });
 
+it("keeps the original booking and capacity intact after invalid scheduling input", async () => {
+    const { getAvailableSlotSchedule, updateAppointmentSchedule, rescheduleAppointment } = await import("../services/appointments.js");
+    const { countUrgentologistConsultations } = await import("../services/urgentologistCapacity.js");
+    const specialist = urgentologists[0];
+    expect((await book(303, specialist, slots[0])).status).toBe(201);
+    const original = await Appointment.findOne({ specialist }).lean();
+    const physician = { userId: String(original.ownerUserId), role: "MEDECIN" };
+    const id = String(original._id);
+    const options = { patient: String(original.patient), clinique: clinic, slotType: "walk_in" };
+    const before = await getAvailableSlotSchedule(specialist, day, options);
+    expect(before.existingAppointmentTimes).toEqual([slots[0]]);
+    expect(before.slots).not.toContain(slots[0]);
+    expect(before.slots).toContain(slots[1]);
+
+    const date = [day];
+    const change = { date, time: slots[1], clinique: clinic };
+    const invalid = { code: "INVALID_INPUT" };
+    await expect(getAvailableSlotSchedule(specialist, date, options)).rejects.toMatchObject(invalid);
+    await expect(countUrgentologistConsultations(specialist, date)).rejects.toMatchObject(invalid);
+    await expect(updateAppointmentSchedule(id, change, physician)).rejects.toMatchObject(invalid);
+    await expect(rescheduleAppointment(id, change, physician)).rejects.toMatchObject(invalid);
+    expect(await Appointment.findById(id).lean()).toEqual(original);
+    expect(await countUrgentologistConsultations(specialist, day)).toBe(1);
+    expect(await getAvailableSlotSchedule(specialist, day, options)).toEqual(before);
+    expect((await book(304, specialist, slots[1])).status).toBe(201);
+    expect(await countUrgentologistConsultations(specialist, day)).toBe(2);
+});
+
 it("limits an urgentologist's WalkIn reschedule to the assigned appointment without granting chart access", async () => {
     const { getAvailableSlotSchedule, findNextAvailableRescheduleSlot, rescheduleAppointmentWithWriteVerification } = await import("../services/appointments.js");
     const { getPatientById } = await import("../services/patients.js");

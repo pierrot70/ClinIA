@@ -130,6 +130,62 @@ describe("appointments service", () => {
         role: "MEDECIN",
     };
 
+    describe("scheduling input validation", () => {
+        const specialist = "507f1f77bcf86cd799439021";
+        const patient = "507f1f77bcf86cd799439012";
+        const id = "507f1f77bcf86cd799439011";
+        const day = "2099-01-01";
+        const dto = { specialist, patient, date: day, time: "12:00", priority: "normal" };
+
+        it.each([
+            { date: { $eq: day } }, { date: [day] }, { date: 20990101 },
+            { date: "2099-02-29" }, { date: "2100-02-29" }, { date: "2099-04-31" },
+            { date: "2099-1-1" }, { date: day + "T00:00:00Z" }, { date: day + " " },
+        ])("refuses invalid days before reading or writing appointments: %j", async ({ date }) => {
+            const invalid = { code: "INVALID_INPUT" };
+            await expect(getAvailableSlots(specialist, date, { patient })).rejects.toMatchObject(invalid);
+            await expect(getAvailableSlotSchedule(specialist, date, {
+                patient, authUser, excludeAppointmentId: id,
+            })).rejects.toMatchObject(invalid);
+            await expect(createAppointment({ ...dto, date }, authUser)).rejects.toMatchObject(invalid);
+            await expect(updateAppointmentSchedule(id, { ...dto, date }, authUser)).rejects.toMatchObject(invalid);
+            for (const mock of [find, findOne, patientFindOne, specialistFindById, appointmentSave, countDocuments]) {
+                expect(mock).not.toHaveBeenCalled();
+            }
+        });
+
+        it.each([{ time: ["12:00"] }, { time: { $eq: "12:00" } }])("requires a string time: %j", async ({ time }) => {
+            const invalid = { code: "INVALID_TIME" };
+            await expect(createAppointment({ ...dto, time }, authUser)).rejects.toMatchObject(invalid);
+            await expect(updateAppointmentSchedule(id, { ...dto, time }, authUser)).rejects.toMatchObject(invalid);
+            expect(findOne).not.toHaveBeenCalled();
+            expect(appointmentSave).not.toHaveBeenCalled();
+        });
+
+        it("rejects non-scalar identifiers before fetching the schedule", async () => {
+            const invalid = { code: "INVALID_INPUT" };
+            await expect(getAvailableSlots([specialist], day)).rejects.toMatchObject(invalid);
+            await expect(getAvailableSlots(specialist, day, { patient: { $eq: patient } })).rejects.toMatchObject(invalid);
+            await expect(getAvailableSlots(specialist, day, { excludeAppointmentId: [id] })).rejects.toMatchObject(invalid);
+            expect(find).not.toHaveBeenCalled();
+            expect(specialistFindById).not.toHaveBeenCalled();
+        });
+
+        it("matches a real leap day literally for both patient and physician", async () => {
+            const date = "2096-02-29";
+            specialistFindById.mockReturnValue({ lean: async () => ({
+                disponibilites: [new Date("2096-02-29T12:00:00")],
+            }) });
+            find.mockReturnValue({ lean: async () => [] });
+            await expect(getAvailableSlots(specialist, date, { patient, excludeAppointmentId: id })).resolves.toEqual(["12:00"]);
+            const common = { specialist: { $eq: specialist }, date: { $eq: date }, _id: { $ne: id } };
+            expect(find.mock.calls.map(([query]) => query)).toEqual([
+                { ...common, patient: { $eq: patient }, status: "scheduled" },
+                { ...common, status: { $in: ["scheduled", "completed"] } },
+            ]);
+        });
+    });
+
     describe("own available slots", () => {
         const now = new Date("2099-01-01T15:00:00Z");
         const specialist = "507f1f77bcf86cd799439021";
@@ -265,7 +321,7 @@ describe("appointments service", () => {
         it.each(["regular", "walk_in"])("excludes completed and scheduled slots from %s availability, even without a patient filter", async slotType => {
             expect(await getAvailableSlots(specialistId, "2099-01-01", { clinique: clinicId, slotType }))
                 .toEqual(["12:30", "12:45", "13:00"]);
-            expect(find).toHaveBeenCalledWith({ specialist: specialistId, date: "2099-01-01", status: { $in: ["scheduled", "completed"] } }, { time: 1, _id: 0 });
+            expect(find).toHaveBeenCalledWith({ specialist: { $eq: specialistId }, date: { $eq: "2099-01-01" }, status: { $in: ["scheduled", "completed"] } }, { time: 1, _id: 0 });
         });
 
         it.each(["MEDECIN", "RECEPTION"])("rejects a direct %s booking on a completed slot before saving", async role => {
@@ -291,7 +347,9 @@ describe("appointments service", () => {
             findOne.mockResolvedValueOnce(appointment).mockReturnValueOnce({ lean: vi.fn().mockResolvedValue({ status: "completed" }) });
             await expect(updateAppointmentSchedule(appointment._id, { date: "2099-01-01", time: "12:00" }, authUser))
                 .rejects.toMatchObject({ code: "SPECIALIST_ALREADY_BOOKED" });
-            expect(findOne).toHaveBeenLastCalledWith(expect.objectContaining({ status: { $in: ["scheduled", "completed"] } }));
+            expect(findOne).toHaveBeenLastCalledWith(expect.objectContaining({
+                date: { $eq: "2099-01-01" }, time: { $eq: "12:00" }, status: { $in: ["scheduled", "completed"] },
+            }));
             expect(appointment.save).not.toHaveBeenCalled();
         });
     });
@@ -1110,6 +1168,7 @@ describe("appointments service", () => {
 
     it("modifie l'horaire d'un rendez-vous", async () => {
         const appointment = buildAppointment({
+            patient: "507f1f77bcf86cd799439012",
             specialist: "507f1f77bcf86cd799439021",
             clinique: "507f1f77bcf86cd799439031",
             date: "2099-01-01",
